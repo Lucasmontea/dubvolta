@@ -30,11 +30,11 @@ import time
 from ctypes import wintypes as w
 from pathlib import Path
 
-NOME = "Comparador de Novelas"
+NOME = "DubVolta"
 VERSAO = "1.0 (Windows)"
-TITULO = "luc_sync"                                            # o da janela
+TITULO = NOME                                                  # o da janela
 PASTA = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))        # onde está o programa
-DADOS = Path(os.environ.get("COMPARADOR_DADOS") or
+DADOS = Path(os.environ.get("DUBVOLTA_DADOS") or
              Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / NOME)
 CACHE, MONTAGENS, REGISTRO = DADOS / "cache", DADOS / "montagens", DADOS / "registro.txt"
 
@@ -282,7 +282,7 @@ def so_uma(espera=15.0) -> bool:
     """True = pode abrir a janela. Com o programa já aberto, a janela dele vem para a frente. (Aberto e sem janela por mais
     de `espera` segundos, ele travou ou está saindo: abre outra.)"""
     global _trava
-    _trava = k32.CreateMutexW(None, False, "Local\\Comparador de Novelas")
+    _trava = k32.CreateMutexW(None, False, "Local\\DubVolta")
     if ctypes.get_last_error() != 183:                         # ERROR_ALREADY_EXISTS
         return True
     fim = time.monotonic() + espera

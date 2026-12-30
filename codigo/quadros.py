@@ -16,7 +16,7 @@ dos quadros-chave (Cues), e os outros pacotes de um GOP só são procurados quan
 pede um frame dele (_pelo_mkv, _mapear).
 
 O frame k é o que está no ar no instante k/fps do arquivo, igual ao
-novela_sync.grab e ao que um editor de vídeo mostra na timeline.
+nucleo.grab e ao que um editor de vídeo mostra na timeline.
 """
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ from pathlib import Path
 
 import numpy as np
 
-import novela_sync
+import nucleo
 import sistema
 from sistema import pread, subprocess
 
@@ -244,7 +244,7 @@ class Quadros:
         self.comeco = float(info.get("start") or 0.0)          # os tempos do ffprobe incluem o início do arquivo
         st = Path(path).stat()
         chave = hashlib.sha1(f"{sistema.identidade(path)}|{st.st_size}|{st.st_mtime}|{W}x{H}|{VERSAO}".encode())
-        base = novela_sync.CACHE / chave.hexdigest()[:16]
+        base = nucleo.CACHE / chave.hexdigest()[:16]
         base.parent.mkdir(parents=True, exist_ok=True)
         self._arq, self._ind = base.with_suffix(".quadros"), base.with_suffix(".indice")
         self._cond = threading.Condition()
@@ -256,10 +256,10 @@ class Quadros:
             self._meu = True
         except OSError:                                        # outra janela está usando este cache:
             os.close(self._fd)                                 # trabalha num arquivo só desta comparação
-            self._tmp = tempfile.TemporaryFile(dir=novela_sync.CACHE)
+            self._tmp = tempfile.TemporaryFile(dir=nucleo.CACHE)
             self._fd, self._meu = self._tmp.fileno(), False
         sistema.esparso(self._fd)
-        novela_sync.cache_em_uso.update((str(self._arq), str(self._ind)))
+        nucleo.cache_em_uso.update((str(self._arq), str(self._ind)))
         self._vez = _discos.setdefault(st.st_dev, threading.Lock())
         self._trava, self._errado = threading.Lock(), None
         self._mapeado = None                                   # por GOP: já se sabe onde estão os pacotes dele?
@@ -600,7 +600,7 @@ class Quadros:
             self._tmp.close()
         else:
             os.close(fd)
-        novela_sync.cache_em_uso.difference_update((str(self._arq), str(self._ind)))
+        nucleo.cache_em_uso.difference_update((str(self._arq), str(self._ind)))
 
     # ------------------------------------------------------------- frames guardados
     def presentes(self, i0, i1):
@@ -699,7 +699,7 @@ class Quadros:
         return self._percorrer(cmd, p, fim, recebe, cancel)
 
     def _com_lista(self, filtro, cmd, p, fim, recebe, cancel):
-        lista = novela_sync.CACHE / f"{os.getpid()}.{threading.get_ident()}.lista.part"
+        lista = nucleo.CACHE / f"{os.getpid()}.{threading.get_ident()}.lista.part"
         try:
             lista.write_text(filtro, encoding="utf-8")
             return self._percorrer(cmd + ["-/bsf:v", str(lista)], p, fim, recebe, cancel)

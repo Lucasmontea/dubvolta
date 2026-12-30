@@ -7,7 +7,7 @@ pronto: o "destino" do arrastar é criado direto no Windows (OLE), sem instalar 
 falhar, retorna False e o programa segue com os botões.
 
 ler(caminhos, falta) -> Achado: o idioma do áudio diz quem é quem (o nome e a
-qualidade enganam: "03.mkv" é o português numa novela e o original em outra). Quem
+qualidade enganam: "03.mkv" é o português num lugar e o original em outro). Quem
 não tem idioma marcado é definido por eliminação; sem certeza, duvida=True e o
 painel pergunta.
 

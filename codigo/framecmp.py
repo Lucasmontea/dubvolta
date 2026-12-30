@@ -283,5 +283,5 @@ if __name__ == "__main__":
     main()
 
 
-# nome público para uso por outros módulos (ex.: novela_sync.py)
+# nome público para uso por outros módulos (ex.: nucleo.py)
 prepare = _prepare

@@ -1,5 +1,5 @@
 """
-montagem — a montagem do Editor: que pedaço de som toca em cada lugar do episódio.
+montagem — a montagem do Editor: que pedaço de som toca em cada lugar do original.
 
 São as faixas de um editor de vídeo. O original (V1 e A1) está inteiro e não sai do lugar. O português (V2 e A2) são os
 pedaços dos vídeos em português, postos onde a comparação achou a mesma cena, e os pedaços do som do original que a pessoa
@@ -451,7 +451,7 @@ class Montagem:
     def ler(cls, arquivo):
         d = json.loads(Path(arquivo).read_text(encoding="utf-8"))
         if d.get("versao") != 1:
-            raise ValueError("Esta montagem foi salva por outra versão do comparador.")
+            raise ValueError("Esta montagem foi salva por outra versão do programa.")
         m = cls(sistema.achar(d["original"]), map(sistema.achar, d["pts"]), d["rate"], d["dur"],
                 [Pedaco(*p) for p in d["pedacos"]], {c: (a, z) for c, a, z in d["fades"]}, d["tem"], d["faixas"], d["nome"],
                 d["veloc"], d["cortes_a"], d.get("velocs"), map(sistema.achar, d.get("legendas", ())))

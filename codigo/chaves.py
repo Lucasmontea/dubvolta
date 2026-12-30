@@ -25,7 +25,7 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 
 import geometry as G
-from novela_sync import detect_bars
+from nucleo import detect_bars
 from quadros import FilaFps, ler
 
 JANELA = 30              # frames do original lidos a partir de um quadro-chave

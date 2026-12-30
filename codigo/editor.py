@@ -1,5 +1,5 @@
 """
-editor — a aba "Editor": a montagem do episódio numa timeline, sem sair do programa.
+editor — a aba "Editor": a montagem numa timeline, sem sair do programa.
 
 Em cima, uma tela ou duas (o original e o português lado a lado, para conferir a sincronia). Embaixo, as faixas de sempre:
   V2/A2  os vídeos em português, montados pela comparação. A A2, e só ela, vai para o arquivo final
@@ -9,8 +9,8 @@ O que se faz aqui: ouvir, cortar (Ctrl+B), descer um pedaço do original para a 
 cruzados de -3 dB e gerar o .mka para o MKVToolNix. Tudo o que muda é guardado sozinho (montagem.GUARDADAS). As contas são do
 montagem.py e quem toca é o tocador.py, que só é carregado quando a primeira montagem abre.
 
-À esquerda, o Pool: as timelines guardadas, quantas a pessoa quiser de cada episódio. Um trecho copiado numa (Ctrl+C) entra em outra
-do mesmo original (Ctrl+V), sempre no mesmo lugar do episódio: é assim que ele continua sincronizado.
+À esquerda, o Pool: as timelines guardadas, quantas a pessoa quiser de cada original. Um trecho copiado numa (Ctrl+C) entra em outra
+do mesmo original (Ctrl+V), sempre no mesmo lugar: é assim que ele continua sincronizado.
 """
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ from sistema import ESCALA, px
 PRETO, FUNDO, PAINEL, LINHA = "#0b0b0c", "#1c1c1f", "#28282d", "#3a3a41"
 TEXTO, FRACO, ACESO, DESTAQUE = "#d6d6da", "#8b8b93", "#ffffff", "#e8563f"
 BOTAO, SOBRE = "#3a3a41", "#4a4a53"
-FAIXA = "Lucm"                                           # o nome da faixa de som, enquanto a pessoa não escolhe outro
+FAIXA = "Português"                                      # o nome da faixa de som, enquanto a pessoa não escolhe outro
 
 
 def letra(n, *jeito, nome="Segoe UI"):
@@ -50,15 +50,15 @@ SEM_AV = ("Para usar o Editor falta instalar um componente, uma vez só. Cole no
           "python -m pip install av\n\nDepois feche o programa e abra de novo.")
 ATALHOS = (
     ("Espaço", "tocar e parar"), ("← →", "um frame"), ("Shift ← →", "um segundo"), ("↑ ↓", "corte anterior e seguinte"),
-    ("Home  End", "começo e fim do episódio"), ("/", "ouvir em volta do que está escolhido"),
+    ("Home  End", "começo e fim da timeline"), ("/", "ouvir em volta do que está escolhido"),
     ("Ctrl+B", "cortar na agulha: as duas faixas, ou só o pedaço escolhido"), ("B  A", "lâmina e seta"),
     ("Arrastar para baixo", "pôr o som do original na faixa do português"), ("C", "o mesmo, pelo teclado"),
     ("Ctrl+T", "pôr ou tirar o fade do corte"), ("Del", "tirar o fade escolhido, ou apagar o pedaço"),
     ("I  O", "marcar o começo e o fim de um trecho (ou arraste por cima dele)"),
-    ("Ctrl+C  Ctrl+V", "copiar o trecho, e colar em outra timeline do mesmo episódio"),
+    ("Ctrl+C  Ctrl+V", "copiar o trecho, e colar em outra timeline do mesmo original"),
     ("Ctrl+S  Ctrl+Shift+S", "salvar (ela também se salva sozinha), e salvar uma cópia"),
     (",  .", "adiantar e atrasar o pedaço 1 frame"), ("Ctrl+Z  Ctrl+Y", "desfazer e refazer"),
-    ("Ctrl + rolar", "zoom"), ("Ctrl e +   Ctrl e −", "aproximar e afastar"), ("Shift+Z", "ver o episódio inteiro"),
+    ("Ctrl + rolar", "zoom"), ("Ctrl e +   Ctrl e −", "aproximar e afastar"), ("Shift+Z", "ver a timeline inteira"),
     ("Esc", "soltar a escolha"))
 
 
@@ -502,7 +502,7 @@ class Timeline(tk.Canvas):
             k += 1
 
     def _mapa(self, q):
-        """O episódio inteiro, embaixo: onde falta, onde é o original, e que parte aparece na tela."""
+        """A timeline inteira, embaixo: onde falta, onde é o original, e que parte aparece na tela."""
         y, k = self.alto + 3, self.larg / self.m.dur
         z_ = y + px(11)
         for p in self.m.pedacos:
@@ -819,7 +819,7 @@ class Timeline(tk.Canvas):
     def _levar_mapa(self, x):
         self.ver(x / self.larg * self.m.dur - self.larg / self.esc / 2)
 
-    DICAS = {"regua": "Clique ou arraste para andar pelo episódio.",
+    DICAS = {"regua": "Clique ou arraste para andar pela timeline.",
              "original": "Original: Ctrl+B corta na agulha; o pedaço cortado se arrasta para baixo, para a faixa do português.",
              "em_cima": "Falta português aqui: arraste o original para baixo e ele completa este lugar.",
              "desceu": "Este pedaço do original está na faixa do português.",
@@ -828,7 +828,7 @@ class Timeline(tk.Canvas):
              "ponta": "Arraste para esticar ou encolher o pedaço.",
              "pedaco": "Clique para escolher, arraste para marcar um trecho · Ctrl+B corta na agulha · botão direito mostra mais.",
              "buraco": "Sem som: arraste o original de cima para cá, ou dê dois cliques.",
-             "mapa": "O episódio inteiro: arraste para andar. Vermelho é o que está sem som; azul, o que é do original."}
+             "mapa": "A timeline inteira: arraste para andar. Vermelho é o que está sem som; azul, o que é do original."}
 
     def _saiu(self, _e):
         self.delete("sopro")
@@ -942,7 +942,7 @@ class Pool(tk.Frame):
         m, aberta = self.ed.m, self.ed.onde_salva
         todas = sorted(montagem.guardadas(), key=lambda g: [int(x) if x.isdigit() else x for x in re.split(r"(\d+)", g.nome.lower())])
         daqui = [g for g in todas if m and (g.arq == aberta or montagem.mesmo_original(g, m))]
-        grupos = (("DESTE EPISÓDIO", daqui), ("OUTROS EPISÓDIOS", [g for g in todas if g not in daqui]))
+        grupos = (("DESTE VÍDEO", daqui), ("OUTROS VÍDEOS", [g for g in todas if g not in daqui]))
         agora = [aberta] + [(g.arq, g.nome, g.vazios, self._quando(g), n) for n, gs in grupos for g in gs]
         if agora == self.pintado or self.nome:           # (com um nome sendo trocado, espera)
             return
@@ -1105,7 +1105,7 @@ class Pool(tk.Frame):
 
 
 def _capa(original):
-    """O quadrinho de um episódio na lista: o guardado, ou um lido agora do vídeo. None se não deu."""
+    """O quadrinho de um vídeo na lista: o guardado, ou um lido agora do vídeo. None se não deu."""
     f = montagem.GUARDADAS.parent / "capas" / f"{montagem.lugar(original).stem}.jpg"
     try:
         im = Image.open(f).convert("RGB")
@@ -1207,7 +1207,7 @@ class Editor(tk.Frame):
     # ------------------------------------------------ janela
     def _montar(self):
         b = lambda pai, *a, **k: Botao(pai, *a, dicas=self.dica, **k)         # noqa: E731
-        # em cima: o nome do episódio, quantas telas, e o que se abre e se gera
+        # em cima: o nome da timeline, quantas telas, e o que se abre e se gera
         topo = self.topo = tk.Frame(self, bg=PAINEL)
         topo.pack(fill="x", pady=(0, 1))
         self.btn_lista = b(topo, " Timelines", self._mostrar_lista, icone="lista", dica="Mostrar ou esconder a lista de timelines.")
@@ -1287,7 +1287,7 @@ class Editor(tk.Frame):
                 ("apagar", " Apagar", self.apagar, "Apagar o que está escolhido (Del): só o fade, se for um corte com fade."),
                 (None,) * 4,
                 ("copiar", " Copiar", self.copiar, "Copiar o trecho marcado, ou o pedaço escolhido (Ctrl+C)."),
-                ("colar", " Colar", self.colar, "Colar no mesmo lugar do episódio (Ctrl+V). Serve entre timelines do mesmo original."),
+                ("colar", " Colar", self.colar, "Colar no mesmo lugar (Ctrl+V). Serve entre timelines do mesmo original."),
                 (None,) * 4,
                 ("desfazer", "", self.desfazer, "Desfazer (Ctrl+Z)."), ("refazer", "", self.refazer, "Refazer (Ctrl+Y).")):
             if nome is None:
@@ -1296,7 +1296,7 @@ class Editor(tk.Frame):
             self.fer[nome] = b(esq, txt, acao, icone=nome, dica=dica, padx=px(7))
             self.fer[nome].pack(side="left", padx=1)
         self.zoom = Zoom(dir_, lambda v: self.tl.zoom_em(v))
-        b(dir_, icone="tudo", acao=lambda: self.m and self.tl.tudo(), dica="Ver o episódio inteiro (Shift+Z).", padx=px(7)).pack(side="right")
+        b(dir_, icone="tudo", acao=lambda: self.m and self.tl.tudo(), dica="Ver a timeline inteira (Shift+Z).", padx=px(7)).pack(side="right")
         self.zoom.pack(side="right", padx=px(8))
         meio = tk.Frame(ferr, bg=PAINEL)
         meio.pack()
@@ -1463,7 +1463,7 @@ class Editor(tk.Frame):
         """A tela de quando não há nada aberto: o que fazer, e as montagens guardadas."""
         for w in self.capa_lista.winfo_children():
             w.destroy()
-        self.capa_txt["text"] = txt or ("Compare um episódio e volte aqui: ele já abre montado.\n"
+        self.capa_txt["text"] = txt or ("Compare um vídeo e volte aqui: ele já abre montado.\n"
                                         "Ou continue um que você deixou no meio:")
         if not txt:
             recentes = montagem.guardadas()[:8]
@@ -1471,7 +1471,7 @@ class Editor(tk.Frame):
                 Botao(self.capa_lista, f"{g.nome}   ·   {montagem.quando(g.quando)}", lambda a=g.arq: self.abrir_guardada(a), anchor="w",
                       cor="#34343a", dicas=self.dica).pack(fill="x", pady=px(2), ipadx=px(10), ipady=px(3))
             if not recentes:
-                self.capa_txt["text"] = "Compare um episódio e volte aqui: ele já abre montado."
+                self.capa_txt["text"] = "Compare um vídeo e volte aqui: ele já abre montado."
         self.capa.place(relx=0, rely=0, relwidth=1, relheight=1)
         self.capa_txt.pack_configure(pady=(max(px(60), self.winfo_height() // 4), px(16)))
         self.capa.lift()
@@ -1486,7 +1486,7 @@ class Editor(tk.Frame):
                 menu.add_separator()
             menu.add_command(label="Montar de novo a última comparação", command=lambda: self.da_comparacao(self.app.report))
         elif not recentes:
-            menu.add_command(label="Compare um episódio primeiro", state="disabled")
+            menu.add_command(label="Compare um vídeo primeiro", state="disabled")
         menu.tk_popup(self.btn_abrir.winfo_rootx(), self.btn_abrir.winfo_rooty() + self.btn_abrir.winfo_height() + 2)
 
     # ------------------------------------------------ abrir
@@ -1511,11 +1511,11 @@ class Editor(tk.Frame):
         self.relatorio = r
         minha = next((g for g in montagem.guardadas() if g.mexida and montagem.lugar(g.original) == montagem.lugar(r.a)), None)
         if minha and messagebox.askyesno(
-                "Editor", f"Você já tem uma timeline deste episódio: “{minha.nome}”, mexida {montagem.quando(minha.quando)}.\n\n"
+                "Editor", f"Você já tem uma timeline deste vídeo: “{minha.nome}”, mexida {montagem.quando(minha.quando)}.\n\n"
                 "Continuar nela?\n\n“Não” abre esta comparação como uma timeline nova, e a outra continua na lista.",
                 default="yes", parent=self):
             return self.abrir_guardada(minha.arq)
-        self._carregar(lambda: montagem.da_comparacao(r), "Montando o episódio…")
+        self._carregar(lambda: montagem.da_comparacao(r), "Montando a timeline…")
 
     def abrir_guardada(self, arq):
         self.relatorio = self.app.report                 # (a comparação que já estava aberta não toma o lugar dela)
@@ -1565,7 +1565,7 @@ class Editor(tk.Frame):
         import tocador
         self.salvar()
         onde, nova = None, lugar is None
-        if self.m and montagem.mesmo_original(self.m, m):              # outra do mesmo episódio: abre no mesmo ponto
+        if self.m and montagem.mesmo_original(self.m, m):              # outra do mesmo original: abre no mesmo ponto
             onde = self.toc.onde(), self.tl.ini, self.tl.esc, self.tl.trecho
         if nova:
             lugar, m.nome = montagem.vaga(m)
@@ -1621,7 +1621,7 @@ class Editor(tk.Frame):
         self.toc = self.ondas = self.minis = None
 
     def fechar(self):
-        """O comparador vai fechar."""
+        """O programa vai fechar."""
         if self.gerando:
             self.gerando["parar"] = True
         for w, tarefa in ((self, self.tique), (self, self.aviso), (self.tl, self.tl.pendente)):
@@ -1719,7 +1719,7 @@ class Editor(tk.Frame):
             if self.gerando:
                 self.progresso(self.gerando["f"])
             elif self.visivel:
-                self._do_comparador()
+                self._da_comparacao()
         finally:
             self.tique = self.after(espera, self._tique)
 
@@ -1747,11 +1747,11 @@ class Editor(tk.Frame):
         self.minis.esperar(tocando or mexendo < .35)
         return self.toc.falta() if tocando else 8 if mexendo < 1.0 else 60
 
-    def _do_comparador(self):
+    def _da_comparacao(self):
         """Com uma comparação rodando atrás, o andamento dela aparece aqui também."""
         ocupado = bool(getattr(self.app, "busy", False) or getattr(self.app, "queue_running", False))
         if ocupado:
-            self.dizer("Comparador: " + self.app.status.get())
+            self.dizer("Comparação: " + self.app.status.get())
         elif getattr(self, "_ocupado", False):
             self.dizer("Comparação pronta: use Abrir… para montar." if self.m else "")
         self._ocupado = ocupado
@@ -2000,7 +2000,7 @@ class Editor(tk.Frame):
         if not self.m:
             return
         f, t = self.toc.onde(), self.tl.trecho
-        if ponta and f >= self.m.dur - 1:                # (no fim do episódio a agulha para no último frame dele)
+        if ponta and f >= self.m.dur - 1:                # (no fim a agulha para no último frame dele)
             f = self.m.dur
         n = max(0, f - 1) if ponta else f
         i = self.m.em(n)
@@ -2016,7 +2016,7 @@ class Editor(tk.Frame):
             return self.dizer("Não há som neste trecho para copiar.", True)
         self.copiado = self.m.copia(), a[1], a[2]        # (uma cópia: o que mudar nesta depois não muda o que foi copiado)
         self.fer["colar"].ligar(True)
-        self.dizer(f"Copiado: {self.de_ate(*a[1:])}. Ctrl+V cola em outra timeline deste episódio.")
+        self.dizer(f"Copiado: {self.de_ate(*a[1:])}. Ctrl+V cola em outra timeline deste vídeo.")
 
     def de_ate(self, a, z):
         return f"{self.tempo(a, True)} a {self.tempo(z, True)}"
@@ -2164,7 +2164,7 @@ class Editor(tk.Frame):
                 txt = "Original, inteiro. Corte com Ctrl+B o pedaço que\nvocê quer levar para baixo."
         elif a[0] == "trecho":
             txt = f"Trecho\n{self.tempo(a[1])} · {_s((a[2] - a[1]) / por_s, 2)}"
-            botoes = [("Copiar", self.copiar, "Para colar noutra timeline deste episódio (Ctrl+C)."),
+            botoes = [("Copiar", self.copiar, "Para colar noutra timeline deste vídeo (Ctrl+C)."),
                       ("Ouvir", self.ouvir, "Toca de 2 s antes a 2 s depois (/)."),
                       ("Pôr o original", self.completar, "O som do original no trecho inteiro (C).")]
         else:

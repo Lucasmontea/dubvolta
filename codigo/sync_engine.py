@@ -37,7 +37,7 @@ import dense
 import geometry as geo_mod
 import sequencia
 from geometry import Geometry
-from novela_sync import (probe, detect_bars, fim_imagem, grab, estimate_speed, extract_thumbs, tc, convert_fps,
+from nucleo import (probe, detect_bars, fim_imagem, grab, estimate_speed, extract_thumbs, tc, convert_fps,
                          _prune_cache)
 from sequencia import Sequencia
 from sistema import subprocess
@@ -614,7 +614,7 @@ class Engine:
         sobra = []
         if tail >= 0.5:
             sobra.append(f"o {nE} tem {tail:.1f} s no fim que não estão no original (créditos, chamada do próximo "
-                         f"capítulo…)")
+                         f"episódio…)")
         if head >= 0.5:
             sobra.append(f"o {nS} começa com {head:.1f} s que não estão no original (abertura, resumo…)")
         onde = f"na passagem do {nE} para o {nS} em português"

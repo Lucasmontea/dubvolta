@@ -2,9 +2,9 @@
 conferir — o programa testa a si mesmo neste computador, do começo ao fim, em menos de um minuto: cria três vídeos pequenos,
 compara, abre no Editor, toca sem volume, gera o .mka e mede se o som saiu no lugar.
 
-    conferir.bat    ou    python codigo\\comparador.py --conferir [--calado]
+    conferir.bat    ou    python codigo\\dubvolta.py --conferir [--calado]
 
-O resultado, com duas fotos da janela, fica em %LOCALAPPDATA%\\Comparador de Novelas\\conferir. Os vídeos do teste são apagados, e as
+O resultado, com duas fotos da janela, fica em %LOCALAPPDATA%\\DubVolta\\conferir. Os vídeos do teste são apagados, e as
 timelines de quem usa o programa não são tocadas. --calado: sem aviso no fim, para rodar sem ninguém olhando.
 """
 from __future__ import annotations
@@ -26,8 +26,8 @@ from sistema import subprocess
 
 FPS = 30000 / 1001
 SR = 48000
-N = 1500                                                       # frames de cada capítulo em português
-# o episódio: de onde vem cada parte, (capítulo, frame em que ela começa nele, quantos frames)
+N = 1500                                                       # frames de cada vídeo em português
+# o original: de onde vem cada parte, (vídeo em português, frame em que ela começa nele, quantos frames)
 PARTES = ((1, 240, 1200), (0, 150, 1200))
 
 
@@ -82,21 +82,21 @@ def _gravar(path, quadros, tamanho, som):
 
 
 def _videos(d):
-    """O original, os dois capítulos em português e o som de cada capítulo."""
+    """O original, os dois vídeos em português e o som de cada um."""
     import numpy as np
     from concurrent.futures import ThreadPoolExecutor
     cenas = [_cenas(s) for s in (11, 12)]
     ruido = lambda s, n: (np.random.default_rng(s).normal(0, .12, round(n / FPS * SR))).astype(np.float32)       # noqa: E731
     sons = [ruido(s, N) for s in (21, 22)]
     total = sum(n for *_, n in PARTES)
-    capitulo = lambda c, ks, portugues: (_quadro(cenas[c], k, portugues) for k in ks)                             # noqa: E731
-    original = (q for c, a, n in PARTES for q in capitulo(c, range(a, a + n), False))
+    parte = lambda c, ks, portugues: (_quadro(cenas[c], k, portugues) for k in ks)                             # noqa: E731
+    original = (q for c, a, n in PARTES for q in parte(c, range(a, a + n), False))
     with ThreadPoolExecutor(3) as ex:
         fila = [ex.submit(_gravar, d / "original.mp4", original, (640, 360), ruido(23, total))]
-        fila += [ex.submit(_gravar, d / f"capítulo {c + 1}.mkv", capitulo(c, range(N), True), (854, 480), sons[c]) for c in (0, 1)]
+        fila += [ex.submit(_gravar, d / f"português {c + 1}.mkv", parte(c, range(N), True), (854, 480), sons[c]) for c in (0, 1)]
         for f in fila:
             f.result()
-    return d / "original.mp4", [d / "capítulo 1.mkv", d / "capítulo 2.mkv"], sons
+    return d / "original.mp4", [d / "português 1.mkv", d / "português 2.mkv"], sons
 
 
 def _fora_do_lugar(mka, sons):
@@ -238,7 +238,7 @@ class Conferir:
         return f"fora do lugar, em ms: {texto}"
 
     def tudo(self):
-        d = Path(tempfile.mkdtemp(prefix="comparador_conferir_"))
+        d = Path(tempfile.mkdtemp(prefix="dubvolta_conferir_"))
         sistema.DADOS = d / "dados"                            # (o cache e as timelines do teste, longe dos de verdade)
         sistema.CACHE, sistema.MONTAGENS = sistema.DADOS / "cache", sistema.DADOS / "montagens"
         try:

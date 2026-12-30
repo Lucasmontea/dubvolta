@@ -34,7 +34,7 @@ import av
 import numpy as np
 from PIL import Image
 
-import novela_sync
+import nucleo
 import sistema
 from montagem import ORIGINAL, SR, curva
 from sistema import subprocess
@@ -1030,7 +1030,7 @@ class Ondas:
         p = Path(qual[0])
         st = p.stat()
         chave = f"{sistema.identidade(p)}|{st.st_size}|{st.st_mtime}|{qual[1]}|{qual[2]}|{self.POR_S}|onda-1"
-        return novela_sync.CACHE / f"{hashlib.sha1(chave.encode()).hexdigest()[:16]}.onda"
+        return nucleo.CACHE / f"{hashlib.sha1(chave.encode()).hexdigest()[:16]}.onda"
 
     def _abrir(self, fonte):
         qual = _quem(self.m, fonte)

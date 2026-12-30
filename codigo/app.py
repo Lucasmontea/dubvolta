@@ -1,13 +1,13 @@
 """
-luc_sync — painel visual.
+app — a janela do DubVolta.
 
 Escolha o vídeo ORIGINAL e o vídeo em PORTUGUÊS e clique em Comparar. O
 painel mostra só os pontos onde as imagens deixam de bater, com prévia lado a
-lado. Se o original junta dois capítulos, "+ Outro vídeo" acrescenta o vídeo
+lado. Se o original junta dois episódios, "+ Outro vídeo" acrescenta o vídeo
 em português que vem DEPOIS (a comparação segue nele quando o 1º acaba; os
 arquivos não são emendados).
 
-EDITOR: depois de comparar, a aba Editor abre com o episódio já montado
+EDITOR: depois de comparar, a aba Editor abre com a timeline já montada
 (editor.py): ouvir com a imagem do original, completar o que falta, pôr fades
 e gerar o som pronto.
 
@@ -38,12 +38,12 @@ from PIL import Image, ImageTk
 import arrastar
 import legenda
 import montagem
-import novela_sync
+import nucleo
 import sequencia
 import sistema
 from arrastar import ordem as natural_key
 from editor import Editor, letra
-from novela_sync import tc
+from nucleo import tc
 from sistema import px
 from sync_engine import Cancelled, Engine, preview_frames
 
@@ -131,7 +131,7 @@ class CancelarUma(threading.Event):
 
 
 def guardar_montagem(r):
-    """Põe o episódio montado na lista do Editor. Retorna (arquivo dele lá, montagem)."""
+    """Põe a montagem na lista do Editor. Retorna (arquivo dele lá, montagem)."""
     m = montagem.da_comparacao(r)
     arq, m.nome = montagem.vaga(m)
     m.guardar(arq)
@@ -139,7 +139,7 @@ def guardar_montagem(r):
 
 
 def run_job(job, put, cancel):
-    """Uma comparação da fila: compara, monta o episódio e grava o relatório na pasta do vídeo original. put(evento)
+    """Uma comparação da fila: compara, monta a timeline e grava o relatório na pasta do vídeo original. put(evento)
     manda o andamento para o painel. Retorna (relatório, motor, (arquivo da montagem, montagem) ou None)."""
     a, bs = job["a"], job["bs"]
     tag = job.get("tag", "")
@@ -163,7 +163,7 @@ def run_job(job, put, cancel):
     put(("qstate", job["id"]))
     eng.on_problem = lambda pr: None
     eng.measure_map(on_progress=prog)
-    prog(1.0, "Montando o episódio…")
+    prog(1.0, "Montando a timeline…")
     return r, eng, guardar_montagem(r)
 
 
@@ -398,7 +398,7 @@ class App(tk.Tk):
     def _build_files_tab(self, parent):
         ttk.Label(
             parent,
-            text=("Os vídeos são só lidos, nunca alterados: mantenha eles no lugar enquanto o episódio estiver no Editor. O mesmo "
+            text=("Os vídeos são só lidos, nunca alterados: mantenha eles no lugar enquanto a timeline estiver no Editor. O mesmo "
                   "vale para as cópias com o fps ajustado. O cache pode ser limpo pelo botão “Apagar cache…”."),
             wraplength=px(1250), justify="left"
         ).pack(fill="x", pady=(0, px(8)))
@@ -485,10 +485,10 @@ class App(tk.Tk):
         for description, path in self.created_files:
             category = "Cópia com FPS ajustado" if "Cópia temporária H.264" in description else "Arquivo gerado"
             add(category, description, path)
-        n_cache, size_cache = novela_sync.cache_usage()
+        n_cache, size_cache = nucleo.cache_usage()
         add("Cache de miniaturas",
             f"{n_cache} arquivo(s), {_tamanho(size_cache)} — limpável pelo botão acima",
-            novela_sync.CACHE)
+            nucleo.CACHE)
         if sistema.REGISTRO.exists():
             add("Registro de erros", "Mande este arquivo se algo der errado", sistema.REGISTRO)
         for index, (category, note, path) in enumerate(entries):
@@ -523,7 +523,7 @@ class App(tk.Tk):
                 self.esperam = []
             var.set(p)
 
-    # --- vídeos em português: o 1º e, se o original junta capítulos, os seguintes
+    # --- vídeos em português: o 1º e, se o original junta mais de um, os seguintes
     def _choose_pt(self):
         """1º vídeo em português. Escolhendo VÁRIOS de uma vez (Ctrl-clique), eles
         entram todos, em ordem de nome, substituindo os que estavam."""
@@ -734,9 +734,9 @@ class App(tk.Tk):
         jeito = {"número": "cada um com o português do mesmo número",
                  "ordem": "juntados pela ordem dos nomes, porque os números não combinam — confira",
                  "todos": "cada um com todos os vídeos em português, porque não dá para saber qual é de qual"}[como]
-        sem_dono = f"Não sei de qual episódio é a legenda {nomes(perdidas)}: ficou de fora.  " if perdidas else ""
-        self.status.set(f"{sem_dono}{novos} episódio(s) na fila, {jeito}. Clique em ▶ Comparar a fila."
-                        if novos else "Esses episódios já estavam na fila.")
+        sem_dono = f"Não sei de qual vídeo é a legenda {nomes(perdidas)}: ficou de fora.  " if perdidas else ""
+        self.status.set(f"{sem_dono}{novos} vídeo(s) na fila, {jeito}. Clique em ▶ Comparar a fila."
+                        if novos else "Esses vídeos já estavam na fila.")
         if sozinhos:
             messagebox.showwarning("Sem português", "Estes originais ficaram de fora, porque não veio o português "
                                    "com o número deles:\n\n" + "\n".join(Path(p).name for p in sozinhos))
@@ -749,7 +749,7 @@ class App(tk.Tk):
         dlg.resizable(False, False)
         ttk.Label(dlg, wraplength=px(560), justify="left", text=(
             "O áudio destes vídeos não diz o idioma, então não dá para saber sozinho qual é qual.\n\n"
-            "Marque o ORIGINAL (se forem vários episódios, marque todos os originais). "
+            "Marque o ORIGINAL (se forem vários, marque todos os originais). "
             "Os que ficarem sem marca entram como português.")).pack(padx=px(20), pady=(px(18), px(10)), anchor="w")
         marcas = [(p, tk.BooleanVar(value=p in palpite)) for p in todos]
         for p, v in marcas:
@@ -769,8 +769,8 @@ class App(tk.Tk):
         (None = não seguir)."""
         def motivo(b):
             try:
-                novela_sync.probe(b)
-            except novela_sync.SemImagem as e:
+                nucleo.probe(b)
+            except nucleo.SemImagem as e:
                 return e.motivo
             except Exception:                              # noqa: BLE001 — tem imagem; o resto quem diz é a comparação
                 return None
@@ -793,8 +793,8 @@ class App(tk.Tk):
         return [b for b in bs if b not in ruins] if segue else None
 
     def _fps_conversion_decision(self, a, bs):
-        info_a = novela_sync.probe(a)
-        info_bs = [(path, novela_sync.probe(path)) for path in bs]
+        info_a = nucleo.probe(a)
+        info_bs = [(path, nucleo.probe(path)) for path in bs]
         target = info_a["fps"]
         differences = [(path, info["fps"], max(target, info["fps"]) / min(target, info["fps"]) - 1)
                        for path, info in info_bs
@@ -927,7 +927,7 @@ class App(tk.Tk):
         if j["state"] == "erro":
             return "erro: " + j.get("err", "")
         return {"esperando": "cancelada: continua na fila" if j.get("cancelled") else "esperando", "comparando": "comparando…",
-                "montando": "montando o episódio…"}.get(j["state"]) or j.get("done", "pronta")
+                "montando": "montando a timeline…"}.get(j["state"]) or j.get("done", "pronta")
 
     def _job(self, jid):
         return next((j for j in self.jobs if j["id"] == jid), None)
@@ -1082,7 +1082,7 @@ class App(tk.Tk):
             eng.close()
 
     def _queue_open(self, _e=None):
-        """Dois cliques numa pronta: o resultado aparece no painel, e o episódio montado abre no Editor."""
+        """Dois cliques numa pronta: o resultado aparece no painel, e a timeline montada abre no Editor."""
         if self.queue_running or self.busy:
             return
         sel = self.qtree.selection()
@@ -1114,8 +1114,8 @@ class App(tk.Tk):
         lines += [f"✗ {Path(j['a']).name}: {j['err']}" for j in bad]
         self.status.set(lines[0])
         messagebox.showinfo("Fila concluída", "\n".join(lines) + (
-            "\n\nOs episódios montados estão na aba Editor, na lista de timelines. O relatório de cada um está na pasta do vídeo "
-            "original dele." if any(j.get("result") for j in ok) else ""))
+            "\n\nAs timelines prontas estão na lista da aba Editor. O relatório de cada uma está na pasta do vídeo "
+            "original dela." if any(j.get("result") for j in ok) else ""))
 
     # ------------------------------------------------------------ events
     def _tcb(self, t):
@@ -1272,7 +1272,7 @@ class App(tk.Tk):
 
     # --- cache: só é apagado quando você aperta o botão e confirma
     def _ask_clear_cache(self):
-        n, size = novela_sync.cache_usage()
+        n, size = nucleo.cache_usage()
         if n == 0:
             messagebox.showinfo("Apagar cache", "O cache já está vazio.")
             return
@@ -1304,7 +1304,7 @@ class App(tk.Tk):
         self.wait_window(dlg)
 
     def _clear_cache(self, rerun=False):
-        n, size = novela_sync.clear_cache()
+        n, size = nucleo.clear_cache()
         self.status.set(f"Cache apagado: {n} arquivo{'s' if n != 1 else ''}, {_tamanho(size)} liberados."
                         + (" Comparando de novo, lendo os vídeos do zero…" if rerun else ""))
         if rerun:

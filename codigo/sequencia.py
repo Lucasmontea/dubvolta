@@ -2,7 +2,7 @@
 sequencia — vários vídeos em português tocados um depois do outro, como se
 fossem um vídeo só, SEM juntar os arquivos.
 
-O original às vezes junta o fim de um capítulo com o começo do seguinte; aí o
+O original às vezes junta o fim de um episódio com o começo do seguinte; aí o
 português vem em dois (ou mais) arquivos. O motor trabalha numa linha do tempo
 VIRTUAL: o 1º arquivo começa em 0 s, o 2º depois de um VAZIO de ~30 s, e assim
 por diante. O vazio não tem imagem (não bate com nada), então a passagem de um
@@ -22,7 +22,7 @@ from pathlib import Path
 
 import numpy as np
 
-from novela_sync import THUMB_H, THUMB_W, extract_thumbs, grab, probe, tc
+from nucleo import THUMB_H, THUMB_W, extract_thumbs, grab, probe, tc
 
 VAZIO = 30.0                  # segundos sem imagem entre um arquivo e o seguinte
 
@@ -120,7 +120,7 @@ class Sequencia:
 
     # ------------------------------------------------------------ imagem
     def grab(self, t, n, box, margin, size):
-        """Como novela_sync.grab, na linha virtual: n frames a partir do frame
+        """Como nucleo.grab, na linha virtual: n frames a partir do frame
         ceil(t·fps). O vazio (e o que passa do fim de um arquivo) vem preto —
         frame preto não bate com nada."""
         if not self.multi:

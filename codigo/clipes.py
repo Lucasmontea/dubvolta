@@ -1,5 +1,5 @@
 """
-clipes — do resultado da comparação para a montagem: em que frame do episódio cada pedaço em português entra, e em que ponto do
+clipes — do resultado da comparação para a montagem: em que frame do original cada pedaço em português entra, e em que ponto do
 arquivo dele o som começa. E a legenda em português nos mesmos lugares.
 
 Um clipe por trecho contínuo: só há corte onde o conteúdo muda mesmo (cena cortada, trecho a mais). Com vários vídeos em
@@ -16,9 +16,9 @@ import numpy as np
 
 import arrastar
 import legenda
-import novela_sync
+import nucleo
 import sequencia
-from novela_sync import ritmo_dos_frames
+from nucleo import ritmo_dos_frames
 from sistema import subprocess
 
 
@@ -35,7 +35,7 @@ def midia(path):
 
 def ritmo(info):
     """O fps exato. Um MKV arredonda os tempos, e o ffprobe devolve 27003/901 onde o certo é 30000/1001."""
-    perto = min(novela_sync.RITMOS, key=lambda r: abs(float(r) / info["fps"] - 1))
+    perto = min(nucleo.RITMOS, key=lambda r: abs(float(r) / info["fps"] - 1))
     return perto if abs(float(perto) / info["fps"] - 1) < 1e-5 else Fraction(info["fps_expr"])
 
 
