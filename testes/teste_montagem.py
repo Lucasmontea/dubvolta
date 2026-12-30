@@ -1,4 +1,5 @@
 """Testes das contas do Editor (montagem.py): cortar, completar com o original, fades e desfazer, sem abrir vídeo nenhum."""
+import json
 import random
 import unittest
 from pathlib import Path
@@ -6,7 +7,7 @@ from unittest.mock import patch
 
 import preparo
 import montagem as modulo
-from montagem import ORIGINAL, SR, Montagem, Pedaco, curva
+from montagem import CONTAS, MUDO, ORIGINAL, SR, Medida, Montagem, Passagem, Pedaco, curva
 
 
 def montagem(**k):
@@ -90,8 +91,12 @@ class Faixas(unittest.TestCase):
 
     def test_deslizar_e_volume(self):
         m = montagem()
+        antes = m.sons()[1].entra
         m.deslizar(1, 0.1)                                             # tocar mais tarde = entrar antes no arquivo
-        self.assertAlmostEqual(m.pedacos[1].entra, 29.9)
+        self.assertEqual(m.sons()[1].entra, antes - round(.1 * SR))
+        self.assertAlmostEqual(m.pedacos[1].entra, 30.0, msg="a imagem não sai do lugar")
+        m.deslizar(1, -0.1)
+        self.assertEqual(m.sons()[1].entra, antes)
         m.completar(400, 460)
         self.assertFalse(m.deslizar(1, 0.1), "o original já está no lugar dele")
         m.volume(1, -3)
@@ -102,6 +107,263 @@ class Faixas(unittest.TestCase):
                      tem={0: 60.0})._tapar_frestas()
         self.assertEqual(self.lista(m), [(0, 103, 0), (103, 200, 0), (204, 300, 0)])
         self.assertAlmostEqual(m.pedacos[0].entra, 5.0 - 2 / 25)
+
+
+class NoLugarENoVolume(unittest.TestCase):
+    """A sincronia fina e o volume igual, com medidas dadas: quem mede de verdade é o encaixe.py."""
+    um = 1001 / 30000                                                  # segundos de um frame
+
+    def medida(self, m, i, *partes):
+        """Medidas do pedaço i: (segundo em que começa, atraso)."""
+        p, out = m.pedacos[i], []
+        fins = [t for t, _ in partes[1:]] + [m.seg(p.fim)]
+        for (t, d), z in zip(partes, fins):
+            out.append(Medida(p.fonte, p.entra - m.seg(p.ini), t, z, d, "musica"))
+        return out
+
+    def entra(self, m, k):
+        """Que segundo do arquivo toca bem no começo do som k."""
+        s = m.sons()[k]
+        return (s.entra + (s.sobe[0] + s.sobe[1]) / 2 - s.a) / SR
+
+    def test_so_o_som_anda(self):
+        m = montagem()
+        antes = m.sons()
+        m.saber(self.medida(m, 0, (30 * self.um, .057)), [], [])
+        self.assertAlmostEqual(self.entra(m, 0), 5.057, places=4)
+        self.assertEqual(m.sons()[1:], antes[1:], "os que não foram medidos ficam com a imagem")
+        self.assertEqual(m.pedacos[0].entra, 5.0)
+        m.ligar(encaixa=False)
+        self.assertEqual(m.sons(), antes)
+        self.assertFalse(m._voltar, "ligar e desligar não entra no desfazer")
+
+    def test_muda_de_lugar_no_meio_do_pedaco(self):
+        m = montagem()
+        m.saber(self.medida(m, 0, (30 * self.um, .057), (6.0, .08)), [], [])
+        a, b = m.sons()[:2]
+        self.assertEqual(((b.sobe[0] + b.sobe[1]) // 2, a.desce), (6 * SR, b.sobe), "os dois sons se cruzam ali")
+        self.assertAlmostEqual(self.entra(m, 1), 5.0 - 30 * self.um + 6.0 + .08, places=4)
+        sons = m.sons()
+        m.cortar(100), m.cortar(200)
+        self.assertEqual(m.sons(), sons, "um corte no mesmo som não muda o que se ouve")
+        m.apagar(1)                                                    # (o que tinha a mudança no meio)
+        self.assertEqual(len(m.sons()), 4)
+        self.assertAlmostEqual(self.entra(m, 0), 5.057, places=4)
+
+    def test_nao_muda_de_lugar_no_meio_de_um_fade(self):
+        for quando, sobra in ((699 * self.um, .1), (461 * self.um, .2)):   # perto do fim: fica o de antes; perto do começo, o novo
+            m = montagem()
+            m.completar_tudo()
+            m.por_fades()
+            quantos = len(m.sons())
+            m.saber(self.medida(m, 3, (460 * self.um, .1), (quando, .2)), [], [])
+            self.assertEqual(len(m.sons()), quantos)
+            self.assertAlmostEqual(m.toca(3)[0][0][1] - (30.0 - 460 * self.um), sobra)
+
+    def test_o_pedaco_que_cresce_usa_a_medida_mais_perto(self):
+        m = montagem()
+        m.saber(self.medida(m, 0, (30 * self.um, .057), (6.0, .08)), [], [])
+        m.aparar(0, 1, 460)
+        m.aparar(0, 0, 10)
+        self.assertEqual([round(b - m.toca(0)[0][0][1], 5) for _, b in m.toca(0)[0]], [0, .023])
+        m.cortar(420), m.apagar(0)
+        self.assertEqual([x[1:] for x in m.atrasos(m.pedacos[0])], [(.08, "musica")])
+
+    def test_o_original_desce_no_lugar_da_musica(self):
+        m = montagem()
+        m.adianta = [(0.0, .035), (14.0, .07)]
+        m.completar(400, 460)                                          # de 13,3 a 15,3 s: o meio já é do segundo trecho
+        self.assertAlmostEqual(self.entra(m, 1), 400 * self.um - .07, places=4)
+        sons = m.sons()
+        m.cortar(430)
+        self.assertEqual(m.sons(), sons, "cortado, ele continua sendo um som só")
+
+    def test_o_original_no_volume_do_portugues(self):
+        m = montagem()
+        m.niveis = [[-250] * 30, [-220] * 30]
+        m.completar(400, 460)
+        self.assertEqual(m.sons()[1].ganho, 1, "desligado, nada muda")
+        m.ligar(nivela=True)
+        self.assertAlmostEqual(m.sons()[1].ganho, 10 ** (3 / 20), places=3)
+        self.assertTrue(all(s.ganho == 1 for s in m.sons() if s.fonte != ORIGINAL), "o português nunca muda")
+        m.volume(1, 2)
+        self.assertAlmostEqual(m.sons()[1].ganho, 10 ** (5 / 20), places=3, msg="o que a pessoa escolheu soma")
+        m.niveis = [[-250] * 30, [-900] * 30]
+        m.ligar()
+        self.assertAlmostEqual(m.sons()[1].ganho, 10 ** (2 / 20), places=3, msg="sem português para comparar, não muda")
+
+    def test_as_cenas_baixas_sobem_mais(self):
+        """A dublagem aproxima o baixo do alto. Um pedaço baixo do original não leva o ganho de um alto."""
+        m = montagem()
+        og = [-350 if k // 10 % 2 else -200 for k in range(200)]
+        m.niveis = [og, [round(.5 * x - 60) for x in og]]
+        self.assertAlmostEqual(m.nivel(100 * 1.6, 104 * 1.6), -200 * .05 - 6 + 20, delta=.5)
+        self.assertAlmostEqual(m.nivel(112 * 1.6, 116 * 1.6), -350 * .05 - 6 + 35, delta=.5)
+
+    def test_o_rabicho_de_uma_musica_nao_incha(self):
+        """No fim do episódio 8 de Red Valley a música some no original, com os dois no mesmo volume até ali. O rabicho subia 6,7 dB,
+        como se fosse uma cena baixa, e o som inchava no corte."""
+        m = montagem()
+        og = [-350 if k // 10 % 2 else -200 for k in range(200)]
+        pt = [round(.5 * x - 100) for x in og]
+        og[190:], pt[190:] = [-250] * 8 + [-548, MUDO], [-250] * 8 + [MUDO] * 2
+        m.niveis = [og, pt]
+        self.assertAlmostEqual(m.nivel(197.6 * 1.6, 199 * 1.6), 0, delta=.2)
+        pt[190:198] = [-285] * 8                                       # (o original mais alto: o rabicho desce com ele)
+        self.assertAlmostEqual(m.nivel(197.6 * 1.6, 199 * 1.6), -3.5, delta=.2)
+        og[198] = MUDO                                                 # (o do 7 é quase mudo, e desce do mesmo jeito)
+        self.assertAlmostEqual(m.nivel(198 * 1.6, 199 * 1.6), -3.5, delta=.2)
+
+    def test_o_volume_no_lugar_em_que_os_dois_tocam(self):
+        """Trocando um pedaço do português pelo original, manda o volume que o português tinha ali."""
+        m = montagem()
+        pt = [-200] * 200
+        pt[100:106] = [-140] * 6
+        m.niveis = [[-250] * 200, pt]
+        self.assertAlmostEqual(m.nivel(100 * 1.6, 106 * 1.6), 11, delta=.1)
+        self.assertAlmostEqual(m.nivel(150 * 1.6, 156 * 1.6), 5, delta=.5)
+        pt[103:106] = [MUDO] * 3                                       # o português só tinha som na metade
+        self.assertAlmostEqual(m.nivel(100 * 1.6, 106 * 1.6), (11 + 5) / 2, delta=.7)
+
+    def test_guardar_ler_e_copiar(self):
+        m = montagem()
+        m.completar(400, 460)
+        m.saber(self.medida(m, 0, (30 * self.um, .057), (6.0, .08)), [[0, .035]], [[-250] * 30, [-220] * 30])
+        m.deslizar(0, .02)
+        m.ligar(nivela=True)
+        with preparo.Pasta() as d:
+            for x in (Montagem.ler(m.guardar(Path(d) / "a.json")), m.copia()):
+                self.assertEqual((x.sons(), x.medidas, x.encaixa, x.nivela), (m.sons(), m.medidas, True, True))
+
+    def test_uma_de_antes_da_sincronia_fina(self):
+        m = montagem()
+        with preparo.Pasta() as d:
+            f = m.guardar(Path(d) / "a.json")
+            v = json.loads(f.read_text())
+            v = {k: x for k, x in v.items() if k not in ("encaixa", "nivela", "medidas", "adianta", "niveis", "mapa")}
+            v["pedacos"] = [p[:5] for p in v["pedacos"]]
+            f.write_text(json.dumps(v))
+            x = Montagem.ler(f)
+        self.assertEqual((x.sons(), x.encaixa, x.nivela, len(x.falta_medir())), (m.sons(), True, False, 3))
+
+    def test_a_medida_vem_junto_de_outra_timeline(self):
+        m, de = Montagem("/x/Original.mp4", ["/x/PT 9.mkv"], "30000/1001", 1000, [Pedaco(0, 100, 0, 1.0)], tem={0: 60.0}), montagem()
+        de.saber([x for i in range(3) for x in self.medida(de, i, (de.seg(de.pedacos[i].ini), .05 + i / 100))], [], [])
+        self.assertTrue(m.trazer(de, 460, 800))
+        self.assertEqual([[round(d, 5) for _, d, _ in m.atrasos(p)] for p in m.pedacos], [[], [.06], [.07]])
+        self.assertEqual(m.falta_medir(), {(0, 1.0)}, "só o primeiro ainda não foi medido")
+        for p, q in zip(m.pedacos[1:], de.pedacos[1:]):
+            self.assertEqual(m.caminho(p.fonte), de.caminho(q.fonte))
+
+
+class NoSilencio(unittest.TestCase):
+    """Onde o som passa de um lugar para outro: o que se cala, e para onde o corte vai."""
+    um = 1001 / 30000
+
+    def passagem(self, m, i, **k):
+        """Do pedaço i para o seguinte: calando 200 ms em volta de 10 frames antes, em vez de 100 ms aqui."""
+        a, b, s = m.pedacos[i], m.pedacos[i + 1], m.seg
+        x = dict(fim=s(a.fim), ini=s(b.ini), cala=s(a.fim) - .02, volta=s(a.fim) + .08, corte=s(a.fim - 10), cala_la=s(a.fim - 10) - .05,
+                 volta_la=s(a.fim - 10) + .15, hoje=.5, fica=.1, prova=0.0)
+        return Passagem(*((p.fonte, p.entra - s(p.ini)) for p in (a, b)), **{**x, **k})
+
+    def com(self, mexida=True, i=1, **k):
+        m = montagem()
+        m.mexida = mexida
+        self.deu = m.saber([], [], [], [self.passagem(m, i, **k)])
+        return m
+
+    def calado(self, m):
+        """(onde um som acaba, onde o outro começa) no corte entre os dois últimos, em segundos."""
+        a, b = m.sons()[-2:]
+        return sum(a.desce[:2]) / 2 / SR, sum(b.sobe[:2]) / 2 / SR
+
+    def test_o_restinho_que_se_repetiria_fica_calado(self):
+        m, t = self.com(), 700 * self.um
+        self.assertEqual((self.deu, len(m.silencios())), ((0, 0), 1))
+        for x, certo in zip(self.calado(m), (t - .02, t + .08)):
+            self.assertAlmostEqual(x, certo, places=4)
+        s = m.sons()[-1]
+        self.assertAlmostEqual((s.entra - s.a) / SR, 12 - t, places=4, msg="o que se ouve continua no mesmo lugar")
+        m.ligar(encaixa=False)
+        self.assertEqual((m.silencios(), [round(x, 4) for x in self.calado(m)]), ([], [round(t, 4)] * 2))
+
+    def test_numa_nova_o_corte_vai_para_la(self):
+        m = self.com(mexida=False)
+        self.assertEqual((self.deu, m.mexida, m._voltar), ((1, 0), False, []))
+        a, b = m.pedacos[1:]
+        self.assertEqual((a.fim, b.ini), (690, 690))
+        self.assertAlmostEqual(b.entra, 12 - 10 * self.um)
+        t = 690 * self.um
+        self.assertEqual([round(x, 4) for x in self.calado(m)], [round(t - .05, 4), round(t + .15, 4)])
+        self.assertEqual(m.melhores(), {})
+
+    def test_numa_editada_so_se_a_pessoa_pedir(self):
+        m = self.com()
+        self.assertEqual((m.melhores(), m.pedacos[2].ini), ({700: 690}, 700))
+        self.assertIsNone(m.ao_silencio(400))
+        self.assertEqual((m.ao_silencio(700), m.pedacos[2].ini, m.melhores()), (690, 690, {}))
+        m.desfazer()
+        self.assertEqual((m.pedacos[2].ini, m.melhores()), (700, {700: 690}))
+
+    def test_o_que_a_pessoa_fez_ali_manda(self):
+        m = self.com()
+        m.por_fades(cortes=[700])
+        self.assertEqual((m.melhores(), m.silencios()), ({}, []))
+        m = self.com()
+        m.deslizar(2, .01)
+        self.assertEqual((m.melhores(), m.silencios()), ({}, []))
+        m = self.com()
+        m.aparar(2, 0, 705)
+        self.assertEqual((sorted(m.cortes()), m.melhores(), m.silencios()), ([705], {}, []))
+
+    def test_so_sai_do_lugar_se_compensa(self):
+        for k in (dict(hoje=.13), dict(corte=697 * self.um, hoje=.16), dict(corte=600 * self.um, hoje=.6)):
+            m = self.com(mexida=False, **k)
+            vale = k.get("corte") == 697 * self.um                     # (30 ms a menos não bastam; e longe assim, 500 ms também não)
+            self.assertEqual((self.deu, m.pedacos[2].ini), (((1, 0), 697) if vale else ((0, 0), 700)), k)
+
+    def test_nao_passa_por_cima_de_um_pedaco_nem_do_fim_do_video(self):
+        m = self.com(mexida=False, corte=455 * self.um, hoje=99)
+        self.assertEqual((self.deu, m.pedacos[2].ini), ((0, 0), 700))
+        m = self.com(cala=459 * self.um)
+        self.assertEqual(m.silencios(), [], "o silêncio não engole um pedaço inteiro")
+
+    def test_um_buraco(self):
+        """O português só tapa o buraco se está provado que ele toca o mesmo, e se ninguém mexeu nela ainda."""
+        for mexida, prova, tapa in ((False, .9, True), (False, .3, False), (True, .9, False)):
+            m = self.com(mexida, i=0, corte=430 * self.um, cala_la=430 * self.um, volta_la=430 * self.um, hoje=-1, prova=prova)
+            self.assertEqual((self.deu, m.buracos()), ((0, int(tapa)), [(0, 30)] if tapa else [(0, 30), (400, 460)]))
+            self.assertEqual((m.melhores(), m.silencios()), ({}, []))
+        m = self.com(False, i=0, corte=430 * self.um, hoje=-1, prova=.9)
+        self.assertEqual([(p.ini, p.fim) for p in m.pedacos], [(30, 430), (430, 700), (700, 1000)])
+        self.assertAlmostEqual(m.pedacos[1].entra, 30 - 30 * self.um)
+
+    def test_guardar_ler_e_copiar(self):
+        m = self.com()
+        with preparo.Pasta() as d:
+            f = m.guardar(Path(d) / "a.json")
+            for x in (Montagem.ler(f), m.copia()):
+                self.assertEqual((x.sons(), x.passagens, x.melhores(), x.mexida, x.contas),
+                                 (m.sons(), m.passagens, {700: 690}, True, CONTAS))
+
+    def test_medida_com_contas_velhas_se_mede_de_novo(self):
+        m = montagem()
+        m.saber([Medida(p.fonte, p.entra - m.seg(p.ini), m.seg(p.ini), m.seg(p.fim), .05, "musica") for p in m.pedacos], [], [])
+        self.assertEqual(m.falta_medir(), set())
+        with preparo.Pasta() as d:
+            f = m.guardar(Path(d) / "a.json")
+            f.write_text(json.dumps({k: x for k, x in json.loads(f.read_text()).items() if k not in ("contas", "passagens")}))
+            x = Montagem.ler(f)
+        self.assertEqual((len(x.falta_medir()), x.sons()), (3, m.sons()), "até lá, vale o que se sabia")
+        novo = Montagem("/x/Original.mp4", [], "30000/1001", 1000, [])
+        novo.trazer(x, 460, 800)
+        self.assertEqual((len(novo.falta_medir()), novo.medidas), (2, []))
+
+    def test_vem_junto_de_outra_timeline(self):
+        m, de = Montagem("/x/Original.mp4", ["/x/PT 9.mkv"], "30000/1001", 1000, [Pedaco(0, 100, 0, 1.0)], tem={0: 60.0}), self.com()
+        self.assertTrue(m.trazer(de, 500, 900))
+        self.assertEqual((m.silencios(), m.melhores()), (de.silencios(), de.melhores()))
 
 
 class Fades(unittest.TestCase):

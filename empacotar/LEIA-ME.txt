@@ -10,7 +10,7 @@ Clique em "Mais informações" e em "Executar assim mesmo".
 Precisa de Windows 10 ou 11, de 64 bits. Não precisa instalar mais nada.
 
 ONDE FICAM AS COISAS
-- O som pronto (.mka): na pasta que você escolher ao gerar.
+- O som pronto (.mka): na pasta do vídeo original.
 - As timelines do Editor, o cache e o registro de erros: em %LOCALAPPDATA%\DubVolta
   (cole esse endereço na barra do Explorador de Arquivos).
 

@@ -22,9 +22,10 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import nucleo
 from sistema import subprocess
 
-EXTENSOES = (".mp4", ".mkv", ".mov", ".avi", ".ts", ".m4v", ".wmv", ".mpg", ".mpeg", ".webm")
+EXTENSOES = nucleo.VIDEOS
 LEGENDAS = (".srt", ".ass", ".ssa", ".vtt")
 PORTUGUES = {"por", "pt", "ptb", "pob", "ptbr"}
 INGLES = {"eng", "en"}                                     # é o que a edição e o YouTube gravam em qualquer vídeo

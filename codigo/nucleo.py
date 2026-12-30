@@ -34,6 +34,8 @@ import hashlib
 import json
 import math
 import os
+import re
+import shutil
 import sys
 import threading
 import time
@@ -52,7 +54,8 @@ from sistema import subprocess
 THUMB_W, THUMB_H = 96, 54      # miniatura extraída pelo ffmpeg (folga p/ recortes)
 FEAT_W, FEAT_H = 32, 18        # assinatura usada no casamento
 CACHE = sistema.CACHE
-CACHE_TIPOS = ("*.gray", "*.quadros", "*.indice", "*.som", "*.onda", "*.part")   # tudo o que o cache guarda
+CACHE_TIPOS = ("*.gray", "*.quadros", "*.indice", "*.som", "*.onda", "*.emendas", "*.encaixe", "*.part")   # tudo o que o cache guarda
+VIDEOS = (".mp4", ".mkv", ".mov", ".avi", ".ts", ".m4v", ".wmv", ".mpg", ".mpeg", ".webm")
 cache_em_uso: set[str] = set()      # arquivos abertos por esta janela: nunca saem sozinhos
 TAU = 0.6                      # similaridade mínima de um frame isolado
 RITMOS = [Fraction(n, d) for n, d in ((24000, 1001), (24, 1), (25, 1), (30000, 1001), (30, 1), (50, 1), (60000, 1001), (60, 1))]
@@ -182,6 +185,9 @@ def _run_ffmpeg(cmd: list[str], duration: float, label: str, progress=None) -> N
         raise RuntimeError(error)
 
 
+CHEIO = "No space left on device"                          # como o ffmpeg diz que o disco encheu
+
+
 def convert_fps(path: str, fps: float, progress=None, fps_expr: str | None = None) -> str:
     """Cria ao lado do original uma cópia H.264 rápida e de alta qualidade na cadência pedida."""
     source = Path(path)
@@ -203,10 +209,13 @@ def convert_fps(path: str, fps: float, progress=None, fps_expr: str | None = Non
     tmp = target.with_name(f"{target.stem}.{os.getpid()}.{threading.get_ident()}.part.mkv")
     base = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-y",
             "-progress", "pipe:1", "-nostats"]
+    legendas = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "s", "-show_entries", "stream=codec_name", "-of", "csv=p=0",
+                               path], capture_output=True, text=True).stdout.split()
     encode = ["-map", "0:v:0", "-map", "0:a?", "-map", "0:s?", "-map_metadata", "0",
               "-map_chapters", "0", "-vf", f"fps={rate}", "-fps_mode", "passthrough",
               "-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p",
-              "-threads", "0", "-g", "60", "-c:a", "copy", "-c:s", "copy",
+              "-threads", "0", "-g", "60", "-c:a", "copy",
+              "-c:s", "srt" if "mov_text" in legendas else "copy",               # (a legenda de um .mp4 não cabe num .mkv como está)
               "-f", "matroska", str(tmp)]
     try:
         _run_ffmpeg(base + ["-i", path] + encode, info["duration"], source.name, progress)
@@ -216,12 +225,34 @@ def convert_fps(path: str, fps: float, progress=None, fps_expr: str | None = Non
         if (converted["w"], converted["h"]) != (info["w"], info["h"]):
             raise RuntimeError("a conversão alterou a resolução do vídeo")
         sistema.trocar(tmp, target)
-    except BaseException:
+    except BaseException as e:
         tmp.unlink(missing_ok=True)
+        if CHEIO in str(e):
+            livre = f"{shutil.disk_usage(source.parent).free / 1e9:.1f}".replace(".", ",")
+            raise RuntimeError(f"Não há espaço no disco para a cópia de {source.name} com outro fps: só {livre} GB livres.") from None
         raise
     if progress:
         progress(1.0)
     return str(target)
+
+
+COPIA_FPS = re.compile(r"^(.+)_fps\d+\.\d{3}_[0-9a-f]{12}$")          # o nome que a convert_fps() dá
+
+
+def nome_da_fonte(path) -> str:
+    """O nome do vídeo, sem a extensão. Uma cópia com outro fps leva o do vídeo de onde ela saiu."""
+    nome = Path(path).stem
+    copia = COPIA_FPS.match(nome)
+    return copia[1] if copia else nome
+
+
+def fonte_da_copia(path) -> str:
+    """O vídeo de onde saiu esta cópia com outro fps, se ele ainda está ao lado dela. Os outros vídeos voltam como vieram."""
+    p, nome = Path(path), nome_da_fonte(path)
+    if nome == p.stem:
+        return str(path)
+    fontes = [x for x in p.parent.iterdir() if x.stem == nome and x.suffix.lower() in VIDEOS] if p.parent.is_dir() else []
+    return str(fontes[0]) if len(fontes) == 1 else str(path)
 
 
 def _espaco(f: Path) -> int:
@@ -305,8 +336,7 @@ def cache_usage() -> tuple[int, int]:
 
 def clear_cache() -> tuple[int, int]:
     """Apaga TODO o cache de miniaturas. Só roda quando o usuário aperta o botão
-    "Apagar cache…" (nunca sozinho). O histórico do atraso da fala
-    (atraso_fala_2.json) e o log ficam. Retorna (arquivos apagados, bytes)."""
+    "Apagar cache…" (nunca sozinho). O log fica. Retorna (arquivos apagados, bytes)."""
     n = size = 0
     if CACHE.exists():
         for pat in CACHE_TIPOS:
