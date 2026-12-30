@@ -10,7 +10,7 @@ import numpy as np
 import preparo
 
 from teste_chaves import FPS, CasoComCache, gravar
-import novela_sync
+import nucleo
 import quadros
 import sistema
 from sistema import subprocess
@@ -59,11 +59,11 @@ class IndiceTests(CasoComCache):
     def abrir(self, v=None, inteiro=False):
         """Quadros do vídeo. inteiro: do jeito antigo, percorrendo o arquivo, num cache só dele."""
         v = v or self.v
-        info = novela_sync.probe(str(v))
+        info = nucleo.probe(str(v))
         if not inteiro:
             q = quadros.Quadros(v, info)
         else:
-            with patch.object(novela_sync, "CACHE", self.pasta / "outro"), patch.object(quadros, "_lista_do_mkv", return_value=None):
+            with patch.object(nucleo, "CACHE", self.pasta / "outro"), patch.object(quadros, "_lista_do_mkv", return_value=None):
                 q = quadros.Quadros(v, info)
         self.addCleanup(q.fechar)
         return q

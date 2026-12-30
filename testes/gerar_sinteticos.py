@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Gera pares de vídeos sintéticos com diferenças CONHECIDAS (gabarito), para
-testar o comparador sem depender de capítulos reais.
+testar o programa sem depender de vídeos reais.
 
     python testes\\gerar_sinteticos.py PASTA
 

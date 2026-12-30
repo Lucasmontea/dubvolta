@@ -13,7 +13,7 @@ import preparo
 import app
 import editor
 import montagem
-import novela_sync
+import nucleo
 import sistema
 from montagem import ORIGINAL
 from teste_tocador import SEM_AV, tocador, videos
@@ -34,7 +34,7 @@ class Janela(unittest.TestCase):
         self.addCleanup(pasta.cleanup)
         self.casa = Path(pasta.name)
         self.enterContext(patch.object(montagem, "GUARDADAS", self.casa / "montagens"))
-        self.enterContext(patch.object(novela_sync, "CACHE", self.casa / "cache"))
+        self.enterContext(patch.object(nucleo, "CACHE", self.casa / "cache"))
         self.perguntas, self.respostas = [], []
 
         def pergunta(titulo, txt, **k):
@@ -125,7 +125,11 @@ class Editar(Janela):
             subindo.append(ed.toc.onde())
         self.assertEqual(subindo, [400, 260, 200, 90, 0, 0])
         ed.ir(300)
-        self.tecla("<space>", "<Down>")
+        self.tecla("<space>")
+        self.viver(lambda: ed.toc.onde() > 300 or ed.recado["text"].startswith("Não consegui"))
+        if not ed.toc.tocando:
+            self.skipTest("este computador está sem saída de som")
+        self.tecla("<Down>")
         self.assertTrue(ed.toc.tocando and 400 <= ed.toc.onde() < 430)
 
     def test_cortar_com_ctrl_b_e_descer_o_original(self):
@@ -456,7 +460,7 @@ class ListaDeTimelines(Janela):
         self.respostas += [True]
         ed.apagar_guardada(ed.pool.linhas[0][1])                       # a que está aberta: o Editor fica vazio
         self.assertEqual((ed.m, montagem.guardadas()), (None, []))
-        self.assertIn("Compare um episódio", ed.capa_txt["text"])
+        self.assertIn("Compare um vídeo", ed.capa_txt["text"])
         self.viver(lambda: True)
         ed.salvar(ja=True)
         self.assertEqual(montagem.guardadas(), [], "a apagada não pode voltar")
@@ -488,7 +492,7 @@ class ListaDeTimelines(Janela):
 
     def test_nomes_compridos_guardam_o_fim(self):
         p = self.ed.pool
-        nome = p._em_duas("T01E12 Nome da Novela - Episode 12 com os capítulos que vieram depois (13)", 150)
+        nome = p._em_duas("T01E12 Nome da Série - Episode 12 com os capítulos que vieram depois (13)", 150)
         self.assertEqual(nome.count("\n"), 1)
         self.assertTrue(nome.startswith("T01E12") and nome.endswith("(13)") and "…" in nome, nome)
         self.assertTrue(all(p.negrito.measure(x) <= 150 for x in nome.split("\n")))
@@ -537,7 +541,7 @@ class Gerar(Janela):
         self.assertIn("Cancelado", ed.recado["text"])
 
 
-class NoComparador(unittest.TestCase):
+class NoPrograma(unittest.TestCase):
     def setUp(self):
         pasta = preparo.Pasta()
         self.addCleanup(pasta.cleanup)

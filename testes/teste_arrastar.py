@@ -8,11 +8,11 @@ from unittest.mock import patch
 import preparo
 import app
 import arrastar
-import novela_sync
+import nucleo
 from sistema import subprocess
 
 SPA, ENG, UND, NADA, POR, DUAL = ["spa"], ["eng"], ["und"], [""], ["por"], ["por", "eng"]
-WEB = "Cuna.de.Gato.S01E00{}.1080p.WEB-DL.DUAL.AAC2.0.AV1-Lucm.mkv"
+WEB = "Serie.Exemplo.S01E00{}.1080p.WEB-DL.DUAL.AAC2.0.AV1-GRUPO.mkv"
 
 
 def quem(falta=None, **marcas):
@@ -43,7 +43,7 @@ class QuemEQuem(unittest.TestCase):
         self.assertIsNone(arrastar.papel("Esperanza 03.mkv"))       # "esp" só vale como palavra inteira
 
     def test_sem_nenhuma_pista_pergunta(self):
-        self.assertEqual(quem(UND=["novela.mp4", "05.mkv", "06.mkv"]), (["novela.mp4"], ["05.mkv", "06.mkv"], True))
+        self.assertEqual(quem(UND=["serie.mp4", "05.mkv", "06.mkv"]), (["serie.mp4"], ["05.mkv", "06.mkv"], True))
         self.assertTrue(quem(UND=["05.mkv", "06.mkv"])[2])
 
     def test_metade_que_falta(self):
@@ -71,8 +71,8 @@ class QuemComQuem(unittest.TestCase):
     def test_pelo_numero(self):
         self.assertEqual(self.pares(["2.mkv", "10.mkv"], ["cdu 10.mp4", "cdu 02.mp4"]),
                          ([("2.mkv", "cdu 02.mp4"), ("10.mkv", "cdu 10.mp4")], [], "número"))
-        self.assertEqual(self.pares(["Novela S01E01.mkv", "Novela S01E02.mkv"], ["sm 01 TLN 2024-03-25.mkv", "sm 02 TLN 2024-03-26.mkv"])[0],
-                         [("Novela S01E01.mkv", "sm 01 TLN 2024-03-25.mkv"), ("Novela S01E02.mkv", "sm 02 TLN 2024-03-26.mkv")])
+        self.assertEqual(self.pares(["Serie S01E01.mkv", "Serie S01E02.mkv"], ["sm 01 TLN 2024-03-25.mkv", "sm 02 TLN 2024-03-26.mkv"])[0],
+                         [("Serie S01E01.mkv", "sm 01 TLN 2024-03-25.mkv"), ("Serie S01E02.mkv", "sm 02 TLN 2024-03-26.mkv")])
 
     def test_episodio_em_partes(self):
         self.assertEqual(self.pares(["1.mkv", "2.mkv"], ["c 1 a.mp4", "c 1 b.mp4", "c 2 a.mp4"])[0],
@@ -146,8 +146,8 @@ class NoPainel(unittest.TestCase):
         self.assertEqual(self.campos(), ("5.mp4", pts))
         self.assertEqual(w.pt_titulo.get(), "2. Vídeos em português (29)")
         for x in (w.btn_run, w.btn_editor, w.prog_frame, w.tabs):
-            self.assertTrue(x.winfo_ismapped() and fim(x) <= 820, x)
-        self.assertGreater(w.tabs.winfo_height(), 400)
+            self.assertTrue(x.winfo_ismapped() and fim(x) <= w.winfo_height(), x)
+        self.assertGreater(w.tabs.winfo_height(), .45 * w.winfo_height())            # (numa tela menor, a janela não chega a 820)
         self.assertEqual((w.pt_barra.winfo_ismapped(), aparece(2), aparece(29)), (1, True, False))
         w.pt_rows[3][2].event_generate("<MouseWheel>", delta=-120)       # uma volta do mouse: uma linha
         assenta()
@@ -277,12 +277,12 @@ class SemImagem(unittest.TestCase):
             self.w.busy = False
 
     def test_o_que_falta_em_cada_arquivo(self):
-        self.assertEqual(novela_sync.probe(self.caps[0])["fps"], 25)
+        self.assertEqual(nucleo.probe(self.caps[0])["fps"], 25)
         for cap, diz in zip(self.caps[1:], ("Cap 2.mkv: só tem legenda, sem imagem", "Cap 3.mkv: só tem som e legenda, sem imagem",
                                             "Cap 4.mp4: não abre (está incompleto ou não é um vídeo)",
                                             "Cap 5.mkv: não abre (está incompleto ou não é um vídeo)")):
-            with self.assertRaises(novela_sync.SemImagem) as e:
-                novela_sync.probe(cap)
+            with self.assertRaises(nucleo.SemImagem) as e:
+                nucleo.probe(cap)
             self.assertEqual(str(e.exception), diz)
 
     def test_compara_sem_eles(self):

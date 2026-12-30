@@ -3,7 +3,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import preparo
-import novela_sync
+import nucleo
 from gerar_sinteticos import FPS_NTSC, capitulos
 from sync_engine import Engine
 
@@ -11,7 +11,7 @@ from sync_engine import Engine
 class ChapterGoldenTests(unittest.TestCase):
     def test_preview_and_recap_do_not_replace_main_chapter_matches(self):
         with preparo.Pasta() as tmp, \
-                patch.object(novela_sync, "CACHE", Path(tmp) / "cache"):      # não enche o cache do usuário
+                patch.object(nucleo, "CACHE", Path(tmp) / "cache"):      # não enche o cache do usuário
             case = Path(tmp) / "capitulos"
             capitulos(case)
             a = case / "A.mp4"

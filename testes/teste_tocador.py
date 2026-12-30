@@ -11,7 +11,7 @@ from unittest.mock import patch
 import numpy as np
 
 import preparo
-import novela_sync
+import nucleo
 import sistema
 from montagem import ORIGINAL, SR, Montagem, Pedaco, curva
 from sistema import subprocess
@@ -73,7 +73,7 @@ class ComVideos(unittest.TestCase):
     def setUp(self):
         cache = preparo.Pasta()                      # (o desenho do som vai para o cache: não o da pessoa)
         self.addCleanup(cache.cleanup)
-        self.enterContext(patch.object(novela_sync, "CACHE", Path(cache.name)))
+        self.enterContext(patch.object(nucleo, "CACHE", Path(cache.name)))
 
     def parecido(self, a, b, tol=2e-3):
         self.assertLess(np.abs(a - b).max(), tol)
@@ -235,8 +235,8 @@ class Figura(ComVideos):
         self.assertEqual(len(x), 100)
         self.assertGreater(min(x), 0)                                                  # (-1 é o que ainda não foi lido)
         ondas.guardar()
-        self.assertTrue(esperar(lambda: [f.suffix for f in novela_sync.CACHE.iterdir()] == [".onda"]))   # (quem leu também grava)
-        self.assertEqual(novela_sync.clear_cache()[0], 1, "o Apagar cache deixou o desenho do som para trás")
+        self.assertTrue(esperar(lambda: [f.suffix for f in nucleo.CACHE.iterdir()] == [".onda"]))   # (quem leu também grava)
+        self.assertEqual(nucleo.clear_cache()[0], 1, "o Apagar cache deixou o desenho do som para trás")
 
     def test_o_que_uma_timeline_leu_serve_para_a_outra(self):
         """A outra tem os mesmos vídeos em outra ordem, e um deles a outra velocidade."""
@@ -271,13 +271,16 @@ class Figura(ComVideos):
     def test_o_tocador_passa_de_uma_para_outra(self):
         m, outra = montagem(self.d), montagem(self.d, buraco=True)
         outra.pts.reverse()
-        t = tocador.Tocador(m, (W, H), ver=("original", "portugues"))
+        erros = []
+        t = tocador.Tocador(m, (W, H), avisar=erros.append, ver=("original", "portugues"))
         self.addCleanup(t.fechar)
         t.volume(0.0)
         t.ir(100)
         a = esperar(lambda: (q := t.imagens["portugues"].pegar(100)) and q[0] == 100 and q[1])
         t.tocar()
-        esperar(lambda: t.onde() > 110)
+        esperar(lambda: t.onde() > 110 or erros)
+        if erros and isinstance(erros[0], tocador.SemSaida):
+            self.skipTest("este computador está sem saída de som")
         t.trocar(outra)
         self.assertEqual((t.tocando, t.onde()), (False, 0))
         t.ir(100)
@@ -321,18 +324,18 @@ class Gerar(ComVideos):
         self.saida = Path(pasta.name) / "Original (áudio sincronizado).mka"
 
     def test_formato_nome_idioma_e_lugar(self):
-        """AAC de 48 kHz em 320 kbps, com o nome Lucm e em português, no lugar exato. Com e sem o MKVToolNix instalado."""
+        """AAC de 48 kHz em 320 kbps, com o nome da faixa e em português, no lugar exato. Com e sem o MKVToolNix instalado."""
         m = montagem(self.d)
         m.por_fades()
         for mkvmerge in {sistema.mkvmerge(), None}:
             with self.subTest(mkvmerge), patch.object(sistema, "mkvmerge", lambda: mkvmerge):
                 andou = []
-                fora = tocador.gerar(m, self.saida, andou.append, nome="Lucm")
+                fora = tocador.gerar(m, self.saida, andou.append, nome="Minha faixa")
                 self.assertLess(abs(fora), 1)
                 self.assertEqual((andou, andou[-1] > .99), (sorted(andou), True))
                 q = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name,sample_rate,channels:stream_tags=title,language",
                                     "-of", "default=nw=1", str(self.saida)], capture_output=True, text=True).stdout.lower()
-                for x in ("codec_name=aac", "sample_rate=48000", "channels=2", "tag:title=lucm", "tag:language=por"):
+                for x in ("codec_name=aac", "sample_rate=48000", "channels=2", "tag:title=minha faixa", "tag:language=por"):
                     self.assertIn(x, q)
                 x = som(self.saida)
                 self.assertLess(abs(x.shape[1] / SR - m.dur * 1001 / 30000), .05)

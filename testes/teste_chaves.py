@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 
 import preparo
-import novela_sync
+import nucleo
 import quadros
 from chaves import Candidato, Comparacao, No, SemPar, Trecho
 from sistema import subprocess
@@ -55,7 +55,7 @@ class CasoComCache(unittest.TestCase):
         tmp = preparo.Pasta()
         self.addCleanup(tmp.cleanup)
         self.pasta = Path(tmp.name)
-        p = patch.object(novela_sync, "CACHE", self.pasta / "cache")
+        p = patch.object(nucleo, "CACHE", self.pasta / "cache")
         p.start()
         self.addCleanup(p.stop)
 
@@ -70,7 +70,7 @@ class QuadrosTests(CasoComCache):
                                                      "-fps_mode", "passthrough", "-f", "rawvideo", "pipe:1"],
                                      capture_output=True).stdout
                 certo = np.frombuffer(cru, np.uint8).reshape(-1, 90, 160)
-                q = quadros.Quadros(v, novela_sync.probe(str(v)))
+                q = quadros.Quadros(v, nucleo.probe(str(v)))
                 self.assertEqual(q.n, 400)
                 idx = np.array([0, 3, 109, 110, 111, 250, 398, 399])
                 quadros.ler([(q, 180, 215), (q, idx)])
@@ -80,11 +80,11 @@ class QuadrosTests(CasoComCache):
                 np.testing.assert_array_equal(q.pegar(idx), certo[idx])
                 np.testing.assert_array_equal(q.pegar(np.arange(180, 215)), certo[180:215])
                 np.testing.assert_array_equal(q.pegar([5, 300, 301]), certo[[5, 300, 301]])    # não pedidos: lê na hora
-                junto = quadros.Quadros(v, novela_sync.probe(str(v)))       # outra comparação do mesmo vídeo
+                junto = quadros.Quadros(v, nucleo.probe(str(v)))       # outra comparação do mesmo vídeo
                 np.testing.assert_array_equal(junto.frames(40, 20), certo[40:60])
                 junto.fechar()
                 q.fechar()
-                q = quadros.Quadros(v, novela_sync.probe(str(v)))           # na próxima vez, já estão no cache
+                q = quadros.Quadros(v, nucleo.probe(str(v)))           # na próxima vez, já estão no cache
                 self.assertTrue(all(q.presentes(i, i + 1)[0] for i in idx))
                 self.assertFalse(q.tem(idx).any())         # ... mas só contam depois de pedidos, e como da outra vez
                 quadros.ler([(q, 180, 215), (q, idx)])
@@ -96,9 +96,9 @@ class QuadrosTests(CasoComCache):
     def test_fim_da_imagem_nao_conta_o_som_que_sobra(self):
         v = self.pasta / "v.mkv"
         gravar(v, [(0, k) for k in range(90)], som=("-f", "lavfi", "-t", "4", "-i", "sine=440", "-c:a", "aac"))
-        info = novela_sync.probe(str(v))
+        info = nucleo.probe(str(v))
         self.assertGreater(info["duration"], 3.9)
-        self.assertAlmostEqual(novela_sync.fim_imagem(str(v), info), 90 / FPS, delta=0.005)
+        self.assertAlmostEqual(nucleo.fim_imagem(str(v), info), 90 / FPS, delta=0.005)
 
     def test_outro_fps_na_grade_do_original(self):
         class Video:                                       # só o índice, sem imagem
