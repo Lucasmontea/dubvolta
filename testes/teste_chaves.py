@@ -11,8 +11,8 @@ import preparo
 import nucleo
 import quadros
 from chaves import Candidato, Comparacao, No, SemPar, Trecho
-from sistema import subprocess
 from sync_engine import Engine
+from sistema import subprocess
 
 FPS = 30000 / 1001
 TAM = (320, 180)
@@ -340,6 +340,23 @@ class SincroniaTests(unittest.TestCase):
         self.assertEqual(andar(self.c._t_emendar(100, 116, None, 100)), (100, 100))       # na ponta, só há um vizinho
         self.assertEqual(andar(self.c._t_emendar(100, 116, 199, None)), (100, 116))       # e o português acabou ali
 
+        # a sincronia que muda num trecho já pronto também não deixa uns frames vazios no corte (só o buraco de verdade fica)
+        self.c._juntas = lambda tarefas: [andar(t) for t in tarefas]
+        ts = [Trecho(0, 100, [(5, 0)]), Trecho(116, 150, [(120, 90)]), Trecho(150, 160, [(155, 90)]), Trecho(190, 210, [(195, 90)])]
+        for t in ts:
+            t.o = t.pontos[0][1]
+        self.c._fechar_frestas(ts)
+        self.assertEqual([(t.i0, t.i1) for t in ts], [(0, 110), (110, 150), (150, 160), (190, 210)])
+
+    def test_corte_sem_mudanca_de_posicao_some(self):
+        ts = [Trecho(a, b, [(a + 5, o)]) for a, b, o in ((0, 100, 5), (100, 200, 5), (200, 300, 9), (310, 400, 9), (400, 500, 8))]
+        for t in ts:
+            t.o = t.o0
+        self.assertEqual([(t.i0, t.i1, t.o) for t in Comparacao._tirar_cortes(ts)],
+                         [(0, 200, 5), (200, 300, 9), (310, 400, 9), (400, 500, 8)])
+        self.assertEqual(Comparacao._tirar_cortes(ts)[0].pontos, [(5, 5), (105, 5)])
+        self.assertEqual(Comparacao._tirar_cortes([]), [])
+
     def test_lugar_que_so_serve_a_um_plano_curto_nao_perde_a_vez(self):
         I = np.arange(1000, 2000)                          # uma vinheta de 25 s que se repete em 30 lugares ...
         copias = [(1000 + 30 * k, 5000 * (c + 1)) for c in range(30) for k in range(25)]
@@ -374,6 +391,28 @@ class SincroniaTests(unittest.TestCase):
         self.assertEqual(niveis((20, 100), (30, 101)), [(0, 101)])                       # fica o que serve por mais tempo
         self.assertEqual(niveis((40, 100), (8, 56), (30, 100)), [(0, 100), (40, 56), (48, 100)])
         self.assertEqual(niveis((40, 100), (4, 105), (30, 100)), [(0, 100)])             # pouco, e por pouco tempo
+
+    def test_uma_troca_de_poucos_frames_cai_onde_a_imagem_muda(self):
+        """No episódio 2 de Red Valley ela tinha sido cravada 17 s antes, no meio da música da abertura."""
+        def par(corte, a, b, *partes):                     # partes = [(segundos, posição)], um ponto por segundo; corte em segundos
+            med = [(30 * k + 15, np.arange(o - 8, o + 9), 1 - .002 * np.abs(np.arange(-8, 9)))
+                   for k, o in enumerate(o for s, o in partes for _ in range(s))]
+            pts, ts, curvas, cortes = [(i, int(o[8])) for i, o, _ in med], [], {}, []
+            for pos, x, y in ((a, 0, corte), (b, corte, len(pts))):
+                ts.append(Trecho(30 * x, 30 * y, pts[x:y]))
+                ts[-1].o, curvas[id(ts[-1])] = pos, list(zip(pts[x:y], med[x:y]))
+            self.c._onde_a_imagem_muda(ts, cortes, curvas)
+            u, v = ts
+            self.assertEqual(cortes, [(u, v)] if u.i1 != v.i0 else [])
+            self.assertTrue(all(len(t.pontos) == len(curvas[id(t)]) for t in ts))
+            return (u.pontos[-1][0] // 30 + 1, u.o, v.o)
+        self.assertEqual(par(63, 100, 98, (80, 100), (30, 97)), (80, 100, 97))           # e a segunda posição também se acerta
+        self.assertEqual(par(90, 100, 99, (80, 100), (30, 99)), (80, 100, 99))           # para trás também
+        self.assertEqual(par(80, 100, 97, (80, 100), (30, 97)), (80, 100, 97))           # já estava certa
+        self.assertEqual(par(55, 100, 98, (80, 100), (30, 97)), (55, 100, 98))           # longe demais: não é a mesma troca
+        self.assertEqual(par(63, 100, 98, (65, 100), (45, 98)), (65, 100, 98))
+        self.assertEqual(par(62, 100, 99, (65, 100), (45, 99)), (62, 100, 99))           # 1 frame, por 3 s: não vale a pena
+        self.assertEqual(par(63, 100, 140, (80, 100), (30, 140)), (63, 100, 140))        # um salto de verdade se crava pela cena
 
     def test_montagem_acelerada_fica_com_dois_clipes(self):
         def trechos(*partes):                              # (começo, fim, posição, só parecido)

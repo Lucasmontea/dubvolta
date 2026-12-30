@@ -13,7 +13,7 @@ import numpy as np
 import preparo
 import nucleo
 import sistema
-from montagem import ORIGINAL, SR, Montagem, Pedaco, curva
+from montagem import FAIXA, ORIGINAL, SR, Montagem, Pedaco, curva
 from sistema import subprocess
 
 try:
@@ -327,15 +327,17 @@ class Gerar(ComVideos):
         """AAC de 48 kHz em 320 kbps, com o nome da faixa e em português, no lugar exato. Com e sem o MKVToolNix instalado."""
         m = montagem(self.d)
         m.por_fades()
-        for mkvmerge in {sistema.mkvmerge(), None}:
-            with self.subTest(mkvmerge), patch.object(sistema, "mkvmerge", lambda: mkvmerge):
+        for mkvmerge, nome in ((sistema.mkvmerge(), ()), (None, ()), (sistema.mkvmerge(), ("TV: 1 = 2",)),
+                               (None, ("TV: 1 = 2",))):
+            with self.subTest(mkvmerge, nome=nome), patch.object(sistema, "mkvmerge", lambda: mkvmerge):
                 andou = []
-                fora = tocador.gerar(m, self.saida, andou.append, nome="Minha faixa")
+                fora = tocador.gerar(m, self.saida, andou.append, lambda: False, *nome)
                 self.assertLess(abs(fora), 1)
                 self.assertEqual((andou, andou[-1] > .99), (sorted(andou), True))
                 q = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name,sample_rate,channels:stream_tags=title,language",
                                     "-of", "default=nw=1", str(self.saida)], capture_output=True, text=True).stdout.lower()
-                for x in ("codec_name=aac", "sample_rate=48000", "channels=2", "tag:title=minha faixa", "tag:language=por"):
+                titulo = f"tag:title={(*nome, FAIXA)[0].lower()}\n"
+                for x in ("codec_name=aac", "sample_rate=48000", "channels=2", titulo, "tag:language=por"):
                     self.assertIn(x, q)
                 x = som(self.saida)
                 self.assertLess(abs(x.shape[1] / SR - m.dur * 1001 / 30000), .05)
@@ -359,7 +361,7 @@ class Gerar(ComVideos):
         embalar = tocador._embalar
         for cresce, sobra in ((0, 0), (20, 20)):
             erro = itertools.count(20, cresce)                                         # o mesmo erro sempre, ou um que aumenta
-            with self.subTest(sobra), patch.object(tocador, "_embalar", lambda a, b, atraso, nome: embalar(a, b, atraso - next(erro), nome)):
+            with self.subTest(sobra), patch.object(tocador, "_embalar", lambda a, b, atraso, **k: embalar(a, b, atraso - next(erro), **k)):
                 self.assertAlmostEqual(tocador.gerar(montagem(self.d), self.saida), sobra, delta=1)
 
     def test_video_sumido_nao_gera_arquivo_mudo(self):

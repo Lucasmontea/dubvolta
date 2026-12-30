@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "codigo"))
+os.environ["DUBVOLTA_SEM_HISTORICO"] = "1"
 if not os.environ.get("DUBVOLTA_DADOS"):
     os.environ["DUBVOLTA_DADOS"] = tempfile.mkdtemp(prefix="dubvolta_testes_")
     atexit.register(shutil.rmtree, os.environ["DUBVOLTA_DADOS"], ignore_errors=True)

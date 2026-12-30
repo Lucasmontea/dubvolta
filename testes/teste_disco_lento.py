@@ -1,5 +1,5 @@
-"""Testes da leitura que não percorre o arquivo, para vídeos num disco USB: o índice que sai da lista de quadros-chave do
-próprio MKV (quadros.py)."""
+"""Testes das leituras que não percorrem o arquivo, para vídeos num disco USB: o índice que sai da lista de quadros-chave
+do próprio MKV (quadros.py). (O som, que também se lê aos pedaços, está em teste_encaixe.py.)"""
 import shutil
 import unittest
 from pathlib import Path
@@ -13,8 +13,8 @@ from teste_chaves import FPS, CasoComCache, gravar
 import nucleo
 import quadros
 import sistema
-from sistema import subprocess
 from sync_engine import Engine
+from sistema import subprocess
 
 SOM = ("-f", "lavfi", "-t", "24", "-i", "sine=440", "-c:a", "aac")
 MKVMERGE = sistema.mkvmerge() or shutil.which("mkvmerge")

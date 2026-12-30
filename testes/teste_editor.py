@@ -1,5 +1,6 @@
 """Testes da aba Editor, com a janela escondida: cortar com Ctrl+B, descer o original, tirar um fade só, uma tela ou duas, a lista
-de timelines, copiar um trecho de uma para outra, e gerar o som. Nada se ouve."""
+do que falta, a lista de timelines, copiar um trecho de uma para outra, o som que se acerta sozinho, e gerar o arquivo. Nada se
+ouve."""
 import gc
 import os
 import time
@@ -12,12 +13,22 @@ from unittest.mock import patch
 import preparo
 import app
 import editor
+import janela
 import montagem
 import nucleo
 import sistema
-from montagem import ORIGINAL
+from montagem import ORIGINAL, SR, Montagem, Pedaco
+from teste_encaixe import atrasado, chiado, encaixe, gravar
 from teste_tocador import SEM_AV, tocador, videos
 from teste_tocador import montagem as nova
+from sistema import subprocess
+
+
+def setUpModule():
+    """Uma leitura que ainda corre quando um teste acaba não pode ir parar no cache da pessoa."""
+    pasta = preparo.Pasta(ignore_cleanup_errors=True)
+    unittest.addModuleCleanup(pasta.cleanup)
+    nucleo.CACHE = Path(pasta.name)
 
 
 @unittest.skipUnless(tocador, SEM_AV)
@@ -30,7 +41,7 @@ class Janela(unittest.TestCase):
         videos(cls.d)
 
     def setUp(self):
-        pasta = preparo.Pasta()
+        pasta = preparo.Pasta(ignore_cleanup_errors=True)          # (uma onda ainda pode estar sendo guardada)
         self.addCleanup(pasta.cleanup)
         self.casa = Path(pasta.name)
         self.enterContext(patch.object(montagem, "GUARDADAS", self.casa / "montagens"))
@@ -132,7 +143,7 @@ class Editar(Janela):
         self.tecla("<Down>")
         self.assertTrue(ed.toc.tocando and 400 <= ed.toc.onde() < 430)
 
-    def test_cortar_com_ctrl_b_e_descer_o_original(self):
+    def test_cortar_com_cmd_b_e_descer_o_original(self):
         """O pedido: Ctrl+B nas duas pontas do que falta, e arrastar o pedaço do original para baixo."""
         ed = self.ed
         ed.ir(150)
@@ -164,7 +175,7 @@ class Editar(Janela):
         self.assertEqual(len(self.lista()), 2)
         self.assertIn("Ctrl+B", self.ed.recado["text"])
 
-    def test_ctrl_b_com_um_pedaco_escolhido_corta_so_ele(self):
+    def test_cmd_b_com_um_pedaco_escolhido_corta_so_ele(self):
         ed = self.ed
         ed.ir(100)
         self.mouse((50, "a2"))
@@ -187,7 +198,7 @@ class Editar(Janela):
         ed.fades_em_todos()
         self.assertEqual(set(ed.m.fades), {200, 260})
         self.assertEqual(ed.fd_txt["text"], "2 de 2")
-        self.mouse((200, "fades"))                                     # clica no fade e aperta ⌫
+        self.mouse((200, "fades"))                                     # clica no fade e aperta Del
         self.assertEqual(ed.tl.alvo(), ("corte", 200))
         self.tecla("<BackSpace>")
         self.assertEqual(set(ed.m.fades), {260})
@@ -460,7 +471,7 @@ class ListaDeTimelines(Janela):
         self.respostas += [True]
         ed.apagar_guardada(ed.pool.linhas[0][1])                       # a que está aberta: o Editor fica vazio
         self.assertEqual((ed.m, montagem.guardadas()), (None, []))
-        self.assertIn("Compare um vídeo", ed.capa_txt["text"])
+        self.assertEqual([bool(x.winfo_manager()) for x in (ed.capa, ed.comeco, ed.capa_txt, ed.recentes)], [True, True, False, False])
         self.viver(lambda: True)
         ed.salvar(ja=True)
         self.assertEqual(montagem.guardadas(), [], "a apagada não pode voltar")
@@ -492,12 +503,179 @@ class ListaDeTimelines(Janela):
 
     def test_nomes_compridos_guardam_o_fim(self):
         p = self.ed.pool
-        nome = p._em_duas("T01E12 Nome da Série - Episode 12 com os capítulos que vieram depois (13)", 150)
+        nome = p._em_duas("S01E12 Silver Harbor - Episode 12 com os capítulos que vieram depois (13)", 150)
         self.assertEqual(nome.count("\n"), 1)
-        self.assertTrue(nome.startswith("T01E12") and nome.endswith("(13)") and "…" in nome, nome)
+        self.assertTrue(nome.startswith("S01E12") and nome.endswith("(13)") and "…" in nome, nome)
         self.assertTrue(all(p.negrito.measure(x) <= 150 for x in nome.split("\n")))
         self.assertTrue(p._em_duas("a" * 300, 150).endswith("a"))
         self.assertEqual(p._em_duas("Curto", 150), "Curto")
+
+
+class ComSom(Janela):
+    """O primeiro vídeo está 90 ms atrasado, e o outro não tem a música do original."""
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        musica, vozes = chiado(40, 1), [chiado(40, k) for k in (2, 3)]
+        for nome, x, dura in (("O", (musica + vozes[0]) * 2, 30), ("A", atrasado(musica + vozes[1], 5.09), 40), ("B", chiado(40, 9), 40)):
+            som = gravar(cls.d / f"{nome}.wav", x[:dura * SR] * .5)
+            subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=gray:s=64x36:r=25:d={dura}", "-i", som, "-c:v",
+                            "libx264", "-preset", "ultrafast", "-c:a", "flac", str(cls.d / f"{nome}.mkv")], check=True)
+
+    def setUp(self):
+        self.calmo = encaixe.analisar
+        super().setUp()
+
+    def nova(self):
+        d = self.d
+        return Montagem(d / "O.mkv", [d / "A.mkv", d / "B.mkv"], 25, 750,
+                        [Pedaco(0, 300, 0, 5.0), Pedaco(350, 500, 0, 19.0), Pedaco(500, 700, 1, 20.0)],
+                        tem={ORIGINAL: 30.0, 0: 40.0, 1: 40.0})
+
+    def abrir(self, m=None):
+        """Uma timeline em que alguém já mexeu: os buracos e os cortes dela ficam como estão."""
+        m = m or self.nova()
+        m.mexida = True
+        super().abrir(m)
+
+    def entra(self, sons=None):
+        """O segundo do arquivo que toca no começo do episódio."""
+        s = (sons or self.ed.toc.m.sons())[0]
+        return (s.entra - s.a) / SR
+
+    def esquecer(self):
+        self.ed.m.medidas, self.ed.m._tocam = [], None
+
+    def medido(self):
+        self.viver(lambda: not self.ed.medindo and not self.ed.a_medir - self.ed.sem_jeito)
+
+
+@unittest.skipUnless(tocador, SEM_AV)
+class SomNoLugar(ComSom):
+    """O som que se acerta sozinho."""
+
+    def test_abriu_mediu(self):
+        ed = self.ed
+        self.medido()
+        for p in ed.m.pedacos[:2]:
+            (_, d, como), = ed.m.atrasos(p)
+            self.assertEqual(como, "musica")
+            self.assertAlmostEqual(d, .09, delta=.001)
+        self.assertEqual(ed.recado["text"], "Sincronia fina pronta em 3 pedaços. Convém ouvir um deles: na lista.")
+        self.assertEqual(ed.a2_txt["text"], "é o som final")
+        self.assertEqual([x[2] for x in ed.itens], ["buraco", "ouvir", "buraco"])
+        ed.ir(0)                                                       # N: o que falta, um por um, e volta ao começo
+        vistos = []
+        for _ in range(4):
+            self.tecla("n")
+            vistos.append(ed.tl.alvo()[:2])
+        self.assertEqual(vistos, [("buraco", 300), ("pedaco", 500), ("buraco", 700), ("buraco", 300)])
+        ed.tl.escolher("pedaco", 0)
+        self.assertIn("O som do vídeo estava 90 ms atrasado.", ed.esc_txt["text"])
+        self.assertAlmostEqual(self.entra(), 5.09, delta=.001)
+
+    def test_uma_nova_ja_nasce_acertada(self):
+        """No buraco o português toca a mesma música: numa timeline em que ninguém mexeu, ele já vem tapado."""
+        ed, m = self.ed, self.nova()
+        self.medido()
+        ed._carregar(lambda: m, "Montando…")
+        self.viver(lambda: ed.m is m)
+        self.medido()
+        self.assertEqual((m.buracos(), m.mexida), ([(700, 750)], False))
+        self.assertEqual(ed.recado["text"], "Sincronia fina pronta em 3 pedaços. O português tapou 1 buraquinho. Convém ouvir um deles: "
+                         "na lista.")
+
+    def test_mede_mesmo_com_a_fila_rodando(self):
+        """Sem a medida, o que se ouve está fora do lugar: a pessoa mexeria num corte que não tem nada."""
+        ed, m = self.ed, self.nova()
+        self.medido()
+        self.app.queue_running = self.app.busy = True
+        ed._carregar(lambda: m, "Montando…")
+        self.viver(lambda: ed.m is m and m.medidas)
+        self.assertEqual((m.falta_medir(), ed.a2_txt["text"]), (set(), "é o som final"))
+
+    def test_as_chaves(self):
+        ed = self.ed
+        self.medido()
+        self.assertEqual([ed.chaves[k].sim for k in ("encaixa", "nivela")], [True, True])
+        ed.completar_tudo()
+        db = ed.m.toca(1)[1]
+        self.assertLess(db, -3, "o original, mais alto, desce até o volume do português")
+        ed._automatico("nivela")
+        self.assertEqual((ed.m.toca(1)[1], ed.chaves["nivela"].sim), (0, False))
+        ed._automatico("encaixa")
+        self.assertEqual((self.entra(), ed.chaves["encaixa"].sim), (5.0, False))
+        self.tecla("<Control-z>")                                      # (desfazer é para os cortes: as chaves ficam como estão)
+        self.assertEqual([ed.chaves[k].sim for k in ("encaixa", "nivela")], [False, False])
+        ed.fechar()
+        m = Montagem.ler(ed.onde_salva)
+        self.assertEqual((m.encaixa, m.nivela, m.falta_medir()), (False, False, set()))
+        self.assertIs(ed._gosto()["nivela"], False)
+
+    def test_a_escolha_do_volume_vale_para_a_proxima(self):
+        self.medido()
+        self.ed._automatico("nivela")
+        m = Montagem(self.d / "A.mkv", [self.d / "O.mkv"], 25, 750, [Pedaco(0, 300, 0, 5.0)], tem={ORIGINAL: 40.0, 0: 30.0})
+        self.ed._carregar(lambda: m, "Montando…")
+        self.viver(lambda: self.ed.m is m)
+        self.assertEqual((m.encaixa, m.nivela), (True, False))
+
+    def test_fechar_no_meio(self):
+        ed, viu = self.ed, []
+        self.medido()
+
+        def sem_fim(original, faixa, dur, pecas, progresso, parar, *a):
+            while not parar():
+                time.sleep(.01)
+            viu.append("parou")
+            raise encaixe.Parou
+        with patch.object(encaixe, "analisar", sem_fim):
+            self.esquecer()
+            ed._mudou(nada=True)
+            self.viver(lambda: ed.medindo)
+            ed.fechar()
+            self.viver(lambda: viu)
+
+    def test_se_a_medida_falhar_o_som_fica_junto_da_imagem(self):
+        ed = self.ed
+        self.medido()
+        with patch.object(encaixe, "analisar", side_effect=OSError("sumiu o disco")):
+            self.esquecer()
+            ed._mudou(nada=True)
+            self.viver(lambda: "sumiu o disco" in ed.recado["text"])
+            self.assertEqual(self.entra(), 5.0)
+            time.sleep(.2)
+            self.r.update()
+            self.assertIsNone(ed.medindo, "não fica tentando sem parar")
+
+    def test_gerar_espera_a_medida(self):
+        ed, levou = self.ed, []
+        self.medido()
+        ed.completar_tudo()
+        self.esquecer()
+
+        def devagar(*a, **k):
+            time.sleep(.3)
+            return self.calmo(*a, **k)
+        with patch.object(encaixe, "analisar", devagar), \
+                patch.object(tocador, "gerar", lambda m, s, *a: levou.append(m.sons()) or Path(s).touch()):
+            ed._mudou(nada=True)
+            ed.gerar()
+            self.viver(lambda: not ed.gerando)
+        self.addCleanup(lambda: [x.unlink() for x in self.d.glob("*sincronizado*")])
+        self.assertAlmostEqual(self.entra(levou[0]), 5.09, delta=.001)
+
+    def test_a_mao_por_cima(self):
+        ed = self.ed
+        self.medido()
+        ed.tl.escolher("pedaco", 500)
+        for tecla, soma in (("<period>", 40), ("<greater>", 50), ("<comma>", 10), ("<less>", 0)):
+            self.tecla(tecla)
+            self.assertAlmostEqual(ed.m.pedacos[2].mao * 1000, soma, places=6)
+            if soma:
+                self.assertIn(f"Som atrasado {soma} ms à mão.", ed.esc_txt["text"])
+                self.assertNotIn("ouvir", [x[2] for x in ed.itens], "quem foi acertado à mão já foi ouvido")
+        self.assertIn("a música não ajudou", ed.esc_txt["text"])
 
 
 class Gerar(Janela):
@@ -531,14 +709,221 @@ class Gerar(Janela):
     def test_cancelar(self):
         ed = self.ed
         ed.completar_tudo()
+        self.viver(lambda: not ed.medindo and not ed.a_medir - ed.sem_jeito)       # (senão o fim da medida chega junto com o cancelar)
         lento = tocador.gerar
-        with patch.object(tocador, "gerar", lambda m, s, p, c, nome: lento(m, s, lambda f: (p(f), time.sleep(.1)), c, nome)):
+        with patch.object(tocador, "gerar", lambda m, s, p, *a: lento(m, s, lambda f: (p(f), time.sleep(.1)), *a)):
             ed.gerar()
             self.viver(lambda: ed.gerando["f"] > .1)
             ed.gerar()                                                 # o botão virou "Cancelar"
             self.viver(lambda: not ed.gerando)
         self.assertFalse(self.saida.exists())
         self.assertIn("Cancelado", ed.recado["text"])
+
+    def test_sem_reencodar(self):
+        """Um botão à parte, que faz outro arquivo e não mexe no do botão de sempre."""
+        ed, copia = self.ed, self.d / "Original (áudio sem reencodar).mka"
+        self.addCleanup(copia.unlink, missing_ok=True)
+        ed.completar_tudo()
+        self.viver(lambda: not ed.medindo and not ed.a_medir - ed.sem_jeito)
+        self.levou.append("aberto")
+        ed.btn_copiar.acao()
+        self.assertEqual((ed.btn_copiar["text"], ed.btn_copiar.vivo, ed.btn_gerar["text"], ed.btn_gerar.vivo),
+                         ("Cancelar", True, "Gerar o som (.mka)", False))
+        self.viver(lambda: not ed.gerando)
+        self.assertTrue(copia.is_file() and not self.saida.exists())
+        self.assertRegex(ed.recado["text"], r"^\d\d% copiado · já está no MKVToolNix$")
+        self.assertEqual([Path(x).name for x in self.levou[1]], ["Original.mp4", copia.name])
+        self.assertEqual((ed.pronto[0], ed.btn_copiar["text"], ed.btn_gerar.vivo), (copia, "Gerar sem reencodar", True))
+        for x in ("Faixa “Português”, em pt-BR", "AAC estéreo de 48 kHz, como no vídeo",
+                  "Refeito: 2,0 s do original   ·", "Nenhum pedaço a mais de ", copia.name):
+            self.assertIn(x, ed.linha["text"])
+        ed.dica()
+        self.assertNotIn(copia.name, ed.linha["text"])
+        self.assertIn(copia.name, ed.recado_inteiro(), "com o mouse no recado, tudo aparece de novo")
+        ed.dizer("outra coisa")
+        self.assertEqual(ed.recado_inteiro(), "outra coisa")
+        self.assertEqual(self.perguntas, [])
+
+    def test_o_nome_da_faixa(self):
+        """O nome escrito no Editor vai nos dois jeitos de gerar, sempre em pt-BR, e fica guardado para a próxima vez."""
+        ed, copia = self.ed, self.d / "Original (áudio sem reencodar).mka"
+        self.addCleanup(copia.unlink, missing_ok=True)
+        ed.completar_tudo()
+        self.viver(lambda: not ed.medindo and not ed.a_medir - ed.sem_jeito)
+        self.assertEqual(ed.nome_faixa.get(), "Português")
+        ed.nome_faixa.set("  Dublagem   da TV ")
+        for copiando, arq in ((False, self.saida), (True, copia)):
+            ed.gerar(copiando)
+            self.viver(lambda: not ed.gerando)
+            with tocador.av.open(str(arq)) as a:
+                self.assertEqual([a.streams.audio[0].metadata.get(x) for x in ("title", "language")], ["Dublagem da TV", "por"])
+            self.assertIn("Faixa “Dublagem da TV”, em pt-BR", ed.recado_inteiro())
+        self.assertEqual((ed.nome_faixa.get(), ed._gosto()["faixa"]), ("Dublagem da TV",) * 2)
+        outro = editor.Editor(self.r, self.app)
+        self.addCleanup(outro.destroy)
+        self.assertEqual(outro.nome_faixa.get(), "Dublagem da TV")
+        outro.nome_faixa.set("  ")
+        self.assertEqual((outro._da_faixa(), outro.nome_faixa.get(), outro._gosto()["faixa"]), ("Português",) * 3, "sem nome, volta o de sempre")
+
+    def test_quando_nao_da_para_copiar(self):
+        """Diz por quê e oferece o jeito de sempre, sem perguntar de novo o que já se perguntou."""
+        import sem_reencodar
+        ed, feitos = self.ed, []
+        self.viver(lambda: not ed.medindo and not ed.a_medir - ed.sem_jeito)
+
+        def nao(*a):
+            raise sem_reencodar.NaoDa("O som de “x.webm” está em Opus.")
+        with patch.object(sem_reencodar, "gerar", nao), \
+                patch.object(tocador, "gerar", lambda m, s, *a: feitos.append(Path(s).name) or 0.0):
+            self.respostas += [True, False]                            # (há um lugar sem som: gerar assim mesmo)
+            ed.gerar(True)
+            self.viver(lambda: not ed.gerando)
+            self.assertEqual((len(self.perguntas), feitos), (2, []))
+            self.assertIn("está em Opus.\n\nGerar do jeito normal", self.perguntas[1])
+            self.assertIn("não dá para copiar", ed.recado["text"])
+            self.respostas += [True, True]
+            ed.gerar(True)
+            self.viver(lambda: feitos and not ed.gerando)
+        self.assertEqual((feitos, len(self.perguntas)), ([self.saida.name], 4))
+
+    def test_um_erro_aparece(self):
+        import sem_reencodar
+        ed = self.ed
+        ed.completar_tudo()
+        self.viver(lambda: not ed.medindo and not ed.a_medir - ed.sem_jeito)
+        for copiando, onde in ((True, sem_reencodar), (False, tocador)):
+            with patch.object(onde, "gerar", side_effect=OSError("acabou o disco")):
+                ed.gerar(copiando)
+                self.viver(lambda: not ed.gerando)
+            self.assertIn("acabou o disco", self.perguntas.pop())
+            self.assertTrue(ed.btn_gerar.vivo and ed.btn_copiar.vivo)
+
+
+@unittest.skipUnless(tocador, SEM_AV)
+class OQueFalta(ComSom):
+    """A lista do lado: o que falta em cima, o que já foi feito embaixo, e um botão em cada linha."""
+
+    def linhas(self):
+        """[título de cada grupo, ou (o que é, frame, o botão)]"""
+        return [cs[0][0] if k is None else (*k, cs[-1][0]) for k, cs in self.ed.lista.dados]
+
+    def test_um_botao_para_cada_coisa(self):
+        ed = self.ed
+        self.medido()
+        self.assertEqual(self.linhas(), ["SEM SOM (2)", ("buraco", 300, "Completar"), ("buraco", 700, "Completar"),
+                                         "CONVÉM OUVIR (1)", ("ouvir", 500, "Já ouvi")])
+        self.assertEqual(ed.fa_tit["text"], "O QUE FALTA")
+        ed.lista.botoes[2](("buraco", 300))
+        self.assertEqual(ed.m.pedacos[ed.m.em(300)].fonte, ORIGINAL)
+        self.assertEqual(self.linhas()[-2:], ["COM O SOM DO ORIGINAL (1)", ("original", 300, "Tirar")])
+        ed.lista.botoes[2](("ouvir", 500))
+        self.assertEqual(self.linhas(), ["SEM SOM (1)", ("buraco", 700, "Completar"), "COM O SOM DO ORIGINAL (1)",
+                                         ("original", 300, "Tirar")])
+        ed.lista.botoes[2](("buraco", 700))
+        self.assertEqual((ed.fa_tit["text"], ed.btn_tudo.vivo), ("TUDO TEM SOM", False))
+        ed.lista.botoes[2](("original", 300))
+        self.assertEqual(self.linhas()[:2], ["SEM SOM (1)", ("buraco", 300, "Completar")])
+
+    def test_um_corte_que_fica_melhor_no_silencio(self):
+        ed = self.ed
+        self.medido()
+        a, b = ((p.fonte, p.entra - ed.m.seg(p.ini)) for p in ed.m.pedacos[1:])
+        ed.m.passagens = [montagem.Passagem(a, b, 20.0, 20.0, 20.0, 20.0, 19.6, 19.5, 19.7, .5, .1, 0.0)]
+        ed._mudou(nada=True)
+        self.assertEqual(self.linhas()[-2:], ["MELHOR NO SILÊNCIO (1)", ("corte", 500, "Mover")])
+        self.assertEqual(ed.lista.dados[-1][1][1][0], "◂ 10 frames")
+        ed.tl.escolher("corte", 500)
+        self.assertEqual(ed.lista.sel, [("corte", 500)])
+        self.assertIn("A música passa melhor 10 frames antes.", ed.esc_txt["text"])
+        ed.lista.botoes[2](("corte", 500))
+        self.assertEqual(([p.ini for p in ed.m.pedacos], ed.tl.sel), ([0, 350, 490], ("corte", 490)))
+        self.assertEqual([tuple(round(x, 3) for x in s) for s in ed.m.silencios()], [(19.5, 19.7)])
+        self.assertIn("ficou 10 frames antes. Ctrl+Z desfaz.", ed.recado["text"])
+        self.assertNotIn("corte", [x[2] for x in ed.itens])
+        ed.desfazer()
+        self.assertEqual(self.linhas()[-1], ("corte", 500, "Mover"))
+
+    def test_ja_ouvi_fica_guardado_e_se_desfaz(self):
+        ed = self.ed
+        self.medido()
+        ed.lista.botoes[2](("ouvir", 500))
+        self.assertEqual(ed.m.duvidas(), [])
+        ed.salvar(ja=True)
+        self.assertEqual(Montagem.ler(ed.onde_salva).duvidas(), [])
+        ed.desfazer()
+        self.assertEqual([a for a, _ in ed.m.duvidas()], [500])
+
+    def test_a_linha_leva_ate_la_e_acompanha_a_timeline(self):
+        ed = self.ed
+        self.medido()
+        ed.lista.escolher(("buraco", 700))
+        self.assertEqual((ed.toc.onde(), ed.tl.alvo()[:2]), (700, ("buraco", 700)))
+        ed.tl.escolher("buraco", 310)
+        self.assertEqual(ed.lista.sel, [("buraco", 300)])
+        ed.tl.escolher("corte", 300)
+        self.assertEqual(ed.lista.sel, [])
+
+
+@unittest.skipUnless(tocador, SEM_AV)
+class LinhaDeBaixo(Janela):
+    def test_diz_o_que_da_para_fazer_agora(self):
+        ed = self.ed
+        diz = lambda: ed.linha["text"]                                                     # noqa: E731
+        self.assertIn("Espaço toca", diz())
+        ed.tl.escolher("buraco", 200)
+        self.assertIn("Arraste o original para baixo", diz())
+        ed.dica("Desfazer (Ctrl+Z).")                                      # o mouse passou num botão
+        self.assertEqual(diz(), "Desfazer (Ctrl+Z).")
+        ed.dica()
+        self.assertIn("Arraste o original para baixo", diz())
+        self.tecla("b")
+        self.assertIn("Lâmina", diz())
+        self.tecla("a", "<Escape>")
+        self.assertIn("Espaço toca", diz())
+        self.assertEqual({None, "buraco", "corte", "original", "trecho", "pedaco", "lamina"}, set(ed.AGORA))
+
+
+@unittest.skipUnless(tocador, SEM_AV)
+class ComparacaoAtras(Janela):
+    """Uma comparação que acaba com o Editor na frente."""
+
+    def acaba(self, r):
+        self.app.busy = True
+        self.ed._da_comparacao()
+        self.app.busy, self.app.report = False, r
+        self.ed._da_comparacao()
+
+    def test_com_uma_timeline_aberta_so_avisa(self):
+        self.acaba(SimpleNamespace(segments=[1], a="x.mkv"))
+        self.assertIn("Comparação pronta", self.ed.recado["text"])
+        self.assertIsNone(self.ed.carregando)
+
+    def test_sem_nada_aberto_ela_ja_abre_com_o_nome_do_episodio(self):
+        ed = self.ed
+        self.respostas += [True]
+        ed.apagar_guardada(ed.pool.linhas[0][1])
+        self.assertIsNone(ed.m)
+        self.app.lembra = {"titulos": {}}
+        with patch.object(montagem, "da_comparacao", lambda r: nova(self.d, buraco=True)):
+            self.acaba(SimpleNamespace(segments=[1], a="S01E11 Silver Harbor - Episode 11.mkv"))
+            self.viver(lambda: ed.m)
+        self.assertEqual(ed.m.nome, "Silver Harbor - Episódio 11")
+
+    def test_uma_que_nao_bateu_nao_abre(self):
+        self.acaba(SimpleNamespace(segments=[], a="x.mkv"))
+        self.assertIsNone(self.ed.carregando)
+
+
+@unittest.skipUnless(tocador, SEM_AV)
+class AnotacaoDosCapitulos(Janela):
+    def test_copia_pela_lista_de_timelines(self):
+        ed, copiado = self.ed, []
+        with patch.object(tk.Misc, "clipboard_clear", lambda w: copiado.clear()), \
+                patch.object(tk.Misc, "clipboard_append", lambda w, txt: copiado.append(txt)):       # (a de verdade é de quem usa o computador)
+            ed.anotar(ed.onde_salva)
+        self.assertEqual(copiado[0].splitlines()[0], editor.resumo.titulo("Original"))
+        self.assertIn("Capítulos:", copiado[0])
+        self.assertIn("copiada", ed.recado["text"])
 
 
 class NoPrograma(unittest.TestCase):
@@ -562,32 +947,29 @@ class NoPrograma(unittest.TestCase):
         """O aviso "Solte os vídeos aqui" é da outra aba: no Editor, arrastar é mexer na timeline."""
         w = self.w
         ligou = {}
-        with patch.object(app.arrastar, "ligar", lambda janela, soltou, passando, aceita: ligou.update(aceita=aceita)):
+        with patch.object(janela.arrastar, "ligar", lambda janela, soltou, passando, aceita: ligou.update(aceita=aceita)):
             w._aceitar_arquivos()
         self.assertTrue(ligou["aceita"]())
         w._passando(True)
         self.assertTrue(w.capa.winfo_manager())
-        w.tabs.select(w.editor)
-        w._trocou_aba()
+        w.abas.select(w.editor)
         self.assertFalse(w.capa.winfo_manager(), "o aviso não pode ficar por cima do Editor")
         self.assertFalse(ligou["aceita"]())
         w._passando(True)
         self.assertFalse(w.capa.winfo_manager())
-        w.tabs.select(0)
-        w._trocou_aba()
+        w.abas.select(0)
         self.assertTrue(ligou["aceita"]())
 
     def test_a_aba_usa_a_janela_inteira(self):
-        """Com o Editor na frente, os campos de cima somem; nas outras abas eles voltam."""
         w = self.w
         w.update()
-        self.assertEqual(w.cima.winfo_manager(), "pack")
-        w.tabs.select(1)
+        self.assertEqual((w.pag.winfo_manager(), w.editor.winfo_manager(), w.editor.visivel), ("pack", "", False))
+        w._abrir_no_editor()
         w.update()
-        self.assertEqual((w.cima.winfo_manager(), w.editor.visivel), ("", True))
-        w.tabs.select(0)
+        self.assertEqual((w.pag.winfo_manager(), w.editor.winfo_manager(), w.editor.visivel), ("", "pack", True))
+        w.abas.select(0)
         w.update()
-        self.assertEqual((w.cima.winfo_manager(), w.editor.visivel), ("pack", False))
+        self.assertEqual((w.pag.winfo_manager(), w.editor.winfo_manager(), w.editor.visivel), ("pack", "", False))
 
 if __name__ == "__main__":
     unittest.main()

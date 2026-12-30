@@ -1,6 +1,7 @@
 """Testes de arrastar vídeos para a janela: quem é o original, quem vai com quem e o caminho pelo Windows."""
 import ctypes
 import struct
+import tkinter as tk
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -8,6 +9,7 @@ from unittest.mock import patch
 import preparo
 import app
 import arrastar
+import janela
 import nucleo
 from sistema import subprocess
 
@@ -43,7 +45,7 @@ class QuemEQuem(unittest.TestCase):
         self.assertIsNone(arrastar.papel("Esperanza 03.mkv"))       # "esp" só vale como palavra inteira
 
     def test_sem_nenhuma_pista_pergunta(self):
-        self.assertEqual(quem(UND=["serie.mp4", "05.mkv", "06.mkv"]), (["serie.mp4"], ["05.mkv", "06.mkv"], True))
+        self.assertEqual(quem(UND=["novela.mp4", "05.mkv", "06.mkv"]), (["novela.mp4"], ["05.mkv", "06.mkv"], True))
         self.assertTrue(quem(UND=["05.mkv", "06.mkv"])[2])
 
     def test_metade_que_falta(self):
@@ -71,8 +73,8 @@ class QuemComQuem(unittest.TestCase):
     def test_pelo_numero(self):
         self.assertEqual(self.pares(["2.mkv", "10.mkv"], ["cdu 10.mp4", "cdu 02.mp4"]),
                          ([("2.mkv", "cdu 02.mp4"), ("10.mkv", "cdu 10.mp4")], [], "número"))
-        self.assertEqual(self.pares(["Serie S01E01.mkv", "Serie S01E02.mkv"], ["sm 01 TLN 2024-03-25.mkv", "sm 02 TLN 2024-03-26.mkv"])[0],
-                         [("Serie S01E01.mkv", "sm 01 TLN 2024-03-25.mkv"), ("Serie S01E02.mkv", "sm 02 TLN 2024-03-26.mkv")])
+        self.assertEqual(self.pares(["Novela S01E01.mkv", "Novela S01E02.mkv"], ["sm 01 TLN 2024-03-25.mkv", "sm 02 TLN 2024-03-26.mkv"])[0],
+                         [("Novela S01E01.mkv", "sm 01 TLN 2024-03-25.mkv"), ("Novela S01E02.mkv", "sm 02 TLN 2024-03-26.mkv")])
 
     def test_episodio_em_partes(self):
         self.assertEqual(self.pares(["1.mkv", "2.mkv"], ["c 1 a.mp4", "c 1 b.mp4", "c 2 a.mp4"])[0],
@@ -98,7 +100,7 @@ class NoPainel(unittest.TestCase):
         self.addCleanup(self.fecha)
         self.avisos = []
         for f in ("showwarning", "showerror"):
-            p = patch.object(app.messagebox, f, side_effect=lambda t, m: self.avisos.append(t))
+            p = patch.object(janela.messagebox, f, side_effect=lambda t, m, detail="": self.avisos.append(t))
             p.start()
             self.addCleanup(p.stop)
 
@@ -112,7 +114,7 @@ class NoPainel(unittest.TestCase):
         self.w._definidos(arrastar.Achado(list(orig), list(pt), legendas=list(legendas)), "")
 
     def campos(self):
-        return self.w.path_a.get(), self.w._pt_paths()
+        return self.w.original, self.w.portugueses
 
     def fila(self):
         return [(j["a"], *j["bs"]) for j in self.w.jobs]
@@ -126,9 +128,10 @@ class NoPainel(unittest.TestCase):
 
     def test_muitos_videos_nao_empurram_o_resto_da_janela(self):
         w, pts = self.w, [f"Cap {k:03d}.mkv" for k in range(1, 30)]
-        w.geometry("1440x820+20+40")
+        w.geometry("1440x820+4000+4000")                   # (fora da tela)
         w.deiconify()
         w.lower()
+        lista = w.cartao_b.varios
 
         def assenta():
             for _ in range(5):
@@ -136,40 +139,37 @@ class NoPainel(unittest.TestCase):
 
         def aparece(k):
             """A linha do k-ésimo vídeo está inteira na parte visível da lista?"""
-            y, h = w.pt_rows[k - 2][2].winfo_y() - w.pt_canvas.canvasy(0), w.pt_rows[k - 2][2].winfo_height()
-            return 0 <= y and y + h <= w.pt_canvas.winfo_height()
+            y = lista.lugar[k - 1][1] - lista.c.canvasy(0)
+            return 0 <= y and y + lista.alto <= lista.c.winfo_height()
 
         def fim(x):
             return x.winfo_rooty() + x.winfo_height() - w.winfo_rooty()
         self.solta(["5.mp4"], pts)
         assenta()
         self.assertEqual(self.campos(), ("5.mp4", pts))
-        self.assertEqual(w.pt_titulo.get(), "2. Vídeos em português (29)")
-        for x in (w.btn_run, w.btn_editor, w.prog_frame, w.tabs):
+        self.assertEqual(w.cartao_b.papel["text"], "29 vídeos, em sequência")
+        for x in (w.btn_run, w.txt_status, w.corpo):
             self.assertTrue(x.winfo_ismapped() and fim(x) <= w.winfo_height(), x)
-        self.assertGreater(w.tabs.winfo_height(), .45 * w.winfo_height())            # (numa tela menor, a janela não chega a 820)
-        self.assertEqual((w.pt_barra.winfo_ismapped(), aparece(2), aparece(29)), (1, True, False))
-        w.pt_rows[3][2].event_generate("<MouseWheel>", delta=-120)       # uma volta do mouse: uma linha
+        self.assertGreater(w.corpo.winfo_height(), .45 * w.winfo_height())           # (numa tela menor, a janela não chega a 820)
+        self.assertEqual((lista.trilho.winfo_manager(), aparece(1), aparece(29)), ("place", True, False))
+        lista.c.event_generate("<MouseWheel>", delta=-120)               # uma volta do mouse
         assenta()
-        self.assertEqual((aparece(2), aparece(3)), (False, True))
-        w.pt_rows[3][2].event_generate("<MouseWheel>", delta=-120 * 40)
+        self.assertFalse(aparece(1))
+        lista.c.event_generate("<MouseWheel>", delta=-120 * 40)
         assenta()
         self.assertTrue(aparece(29))
-        w.pt_canvas.yview_moveto(0)
-        w.pt_rows[19][2].event_generate("<FocusIn>")                     # (a tecla Tab chegou nele)
-        assenta()
-        self.assertTrue(aparece(21))
-        with patch.object(app.filedialog, "askopenfilenames", return_value=("mais.mkv",)):
-            w._add_pt_click()
-        assenta()
-        self.assertEqual((self.campos()[1], aparece(30)), (pts + ["mais.mkv"], True))
+        lista.c.yview_moveto(0)
+        with patch.object(janela.filedialog, "askopenfilenames", return_value=("mais.mkv",)):
+            w._outro_b()
+        self.assertEqual(self.campos()[1], pts + ["mais.mkv"])
         self.solta(pt=pts[:3])
         assenta()
-        self.assertEqual((w.pt_barra.winfo_ismapped(), aparece(2), aparece(3)), (0, True, True))
-        w._remove_pt_row(w.pt_rows[0][0])
-        w._remove_pt_row(w.pt_rows[0][0])
+        self.assertEqual((lista.trilho.winfo_manager(), aparece(1), aparece(3)), ("", True, True))
+        lista.botoes[3](0)                                 # o ✕ de uma linha
+        lista.botoes[3](0)
         assenta()
-        self.assertEqual((self.campos()[1], w.pt_canvas.winfo_ismapped(), w.pt_titulo.get()), (pts[:1], 0, "2. Vídeo em português"))
+        self.assertEqual((self.campos()[1], w.cartao_b.papel["text"]), (pts[2:3], "de onde vem o som"))
+        self.assertFalse(lista.winfo_manager(), "com um vídeo só, o quadro mostra a miniatura dele")
 
     def test_varios_originais_viram_a_fila(self):
         self.solta(["1.mkv", "2.mkv"], ["c 1.mp4", "c 2.mp4"])
@@ -180,7 +180,7 @@ class NoPainel(unittest.TestCase):
     def test_as_duas_metades_em_duas_vezes(self):
         certo = [("1.mkv", "c 1.mp4"), ("2.mkv", "c 2.mp4")]
         self.solta(["1.mkv", "2.mkv"])
-        self.assertIn("Agora arraste", self.w.status.get())
+        self.assertIn("Agora arraste os vídeos em português", self.w.status.get())
         self.solta(pt=["c 1.mp4", "c 2.mp4"])
         self.assertEqual(self.fila(), certo)
         self.w.jobs.clear()
@@ -199,12 +199,12 @@ class NoPainel(unittest.TestCase):
             for x in legs:
                 Path(x).write_text("1\n00:00:01,000 --> 00:00:02,000\nVocê também não vem com ele?\n")
             self.solta(["1.mkv"], ["c 1.mkv"], legs[:1])
-            self.assertEqual((self.w.legs, self.w.leg_txt.get()), (legs[:1], "ep 1.srt"))
+            self.assertEqual((self.w.legs, self.w.txt_leg["text"], self.w.cartao_b.pe.winfo_manager()), (legs[:1], "Legenda: ep 1.srt", "pack"))
             self.solta(["1.mkv"], ["c 2.mkv"])             # outro português: a legenda de antes não é dele
-            self.assertEqual((self.w.legs, self.w.leg_txt.get()), ([], app.SEM_LEG))
+            self.assertEqual((self.w.legs, self.w.cartao_b.pe.winfo_manager()), ([], ""))
             self.solta(legendas=legs[1:])                  # só a legenda: os vídeos continuam
             self.assertEqual((self.w.legs, self.campos()), (legs[1:], ("1.mkv", ["c 2.mkv"])))
-            self.w._set_legs([])
+            self.w._videos(legs=[])
             self.solta(["1.mkv", "2.mkv"], ["c 1.mkv", "c 2.mkv"], legs)       # na fila, cada um com a sua
             self.assertEqual([(j["a"], j["legs"]) for j in self.w.jobs], [("1.mkv", legs[:1]), ("2.mkv", legs[1:])])
             self.assertEqual(self.w.legs, [])
@@ -220,7 +220,7 @@ class NoPainel(unittest.TestCase):
             self.assertEqual([j["legs"] for j in self.w.jobs], [legs[:1], legs[1:]])
 
     def test_cancelar_a_pergunta_nao_muda_nada(self):
-        self.w.path_a.set("x.mkv")
+        self.w._videos(original="x.mkv")
         with patch.object(self.w, "_perguntar_originais", return_value=None):
             self.w._definidos(arrastar.Achado(["a.mp4"], ["b.mp4"], duvida=True), "")
         self.assertEqual(self.campos(), ("x.mkv", []))
@@ -262,15 +262,14 @@ class SemImagem(unittest.TestCase):
         def motor(a, b, *_, **k):
             self.motores.append((a, b))
             raise RuntimeError("chegou até aqui")
-        for onde, nome, f in ((app.messagebox, "askyesno", pergunta), (app, "Engine", motor),
-                              (app.messagebox, "showerror", lambda t, m, detail="": self.erros.append((m, detail)))):
+        for onde, nome, f in ((janela.messagebox, "askyesno", pergunta), (janela, "Engine", motor),
+                              (janela.messagebox, "showerror", lambda t, m, detail="": self.erros.append((m, detail)))):
             p = patch.object(onde, nome, f)
             p.start()
             self.addCleanup(p.stop)
 
     def compara(self, *caps):
-        self.w.path_a.set(self.orig)
-        self.w._set_pts(list(caps))
+        self.w._videos(self.orig, list(caps))
         self.w._start()
         if self.w.busy:
             self.w.worker.join(10)
@@ -292,13 +291,13 @@ class SemImagem(unittest.TestCase):
         self.assertIn("Só tem legenda, sem imagem:\nCap 2.mkv\n\n", detalhe)
         self.assertIn("um vídeo):\nCap 4.mp4\nCap 5.mkv\n\n", detalhe)
         self.assertNotIn("Cap 1.mkv", detalhe)
-        self.assertEqual((self.w._pt_paths(), self.motores), (self.caps[:1], [(self.orig, self.caps[0])]))
+        self.assertEqual((self.w.portugueses, self.motores), (self.caps[:1], [(self.orig, self.caps[0])]))
 
     def test_dizer_nao_deixa_tudo_como_estava(self):
         self.resposta = False
         self.compara(*self.caps[:2])
         self.assertEqual(self.perguntas[0][0], "Um vídeo em português não tem imagem. Comparar sem ele?")
-        self.assertEqual((self.w._pt_paths(), self.motores, self.w.busy), (self.caps[:2], [], False))
+        self.assertEqual((self.w.portugueses, self.motores, self.w.busy), (self.caps[:2], [], False))
 
     def test_nenhum_tem_imagem(self):
         self.compara(*self.caps[1:3])
@@ -349,7 +348,7 @@ class PeloWindows(unittest.TestCase):
             as_12 = (P * 12)(*(ctypes.cast(funcoes[n], P) if n in funcoes else None for n in range(12)))
             objeto = (P * 1)(ctypes.addressof(as_12))
             dados = P(ctypes.addressof(objeto))
-            w = app.tk.Tk()
+            w = tk.Tk()
             self.addCleanup(w.destroy)
             w.withdraw()
             w.update()
