@@ -13,11 +13,16 @@ e termina a montagem num editor leve, dentro do próprio programa, e gera um `.m
   fora de lugar, e com outra qualidade, outro tamanho ou outro número de frames por segundo.
 - **Editor** com a montagem já feita: duas faixas de vídeo, duas de som, uma tela ou duas lado a lado para conferir
   se a boca bate com a fala, lâmina, fade cruzado de −3 dB e o som do original para completar o que o português não tem.
+- **Sincronia fina**: acerta o som de cada pedaço pela imagem e pela música que as duas versões têm em comum, e leva os
+  cortes para o silêncio. Onde não dá para medir, o Editor avisa que convém ouvir.
+- **Volume igual**: deixa o som do original no volume do português, que nunca muda. As duas coisas se ligam e desligam.
 - **Timelines guardadas** numa lista. Um trecho copiado de uma entra no mesmo lugar de outra, se as duas forem do mesmo
   vídeo original.
-- **Som pronto** num `.mka` (AAC, 48 kHz, estéreo, 320 kbps) no tempo exato do original. Se o MKVToolNix estiver aberto,
-  o vídeo e o som já entram nele.
+- **Som pronto** num `.mka` no tempo do original, de dois jeitos: refeito em AAC estéreo de 320 kbps, ou **sem reencodar**,
+  com o português copiado do vídeo como ele está. Se o MKVToolNix estiver aberto, o vídeo e o som já entram nele.
 - **Legenda em português** no tempo do original, se você tiver a dos vídeos em português.
+- **Anotação dos capítulos**: um texto curto, pronto para copiar, que diz de quais vídeos em português o original foi feito.
+- **Conversão de fps** opcional, numa cópia, quando os vídeos têm números de frames muito diferentes.
 - **Fila** para comparar vários vídeos de uma vez, e arrastar e soltar os vídeos na janela.
 
 Nada é enviado para a internet, e os seus vídeos nunca são alterados.
@@ -45,7 +50,8 @@ Esses números são uma **estimativa**, e não um teste em cada computador. Eles
 O tempo no Windows foi calculado pela nota de vários núcleos do [PassMark](https://www.cpubenchmark.net): o M4 tem uns
 23.500 pontos, e o Core i5-6500, uns 5.600. A placa de vídeo não acelera nada, porque toda a leitura é feita pelo
 processador. O disco também conta: só contra os 4 vídeos, a comparação leu 3,9 GB, e num HD externo USB ela demora mais do
-que está aí. O espaço livre é para o cache, que guarda o que já foi lido e se mantém perto de 3 GB.
+que está aí. A sincronia fina leva mais uns 5 a 25 s por
+vídeo no mesmo Mac, medidos à parte, e roda enquanto você já mexe no Editor. O espaço livre é para o cache, que guarda o que já foi lido e se mantém perto de 3 GB.
 
 ## Instalar
 
@@ -59,7 +65,7 @@ que está aí. O espaço livre é para o cache, que guarda o que já foi lido e 
 4. Dê dois cliques em **`abrir.bat`**.
 
 Para saber se tudo funciona no seu computador, dê dois cliques em **`conferir.bat`**: em menos de um minuto, o programa cria
-três vídeos pequenos, compara, toca, gera o som e diz se deu certo.
+três vídeos pequenos, compara, toca, gera o som dos dois jeitos e diz se deu certo.
 
 Quem já tem `ffmpeg` e `ffprobe` no PATH, ou prefere pôr os dois em `codigo\ffmpeg`, pode instalar só as bibliotecas:
 
@@ -82,8 +88,8 @@ O executável é gerado deste mesmo código por [`empacotar\gerar.py`](empacotar
 
 1. Escolha o vídeo **original** (o que tem a imagem que você vai usar) e os vídeos em **português**, ou solte tudo na janela:
    o programa descobre qual é qual pelo idioma do som e pelos números nos nomes.
-2. Clique em **Comparar**. A lista mostra os pontos em que as imagens não batem, com uma prévia dos dois lados.
-3. Clique em **Abrir no Editor**.
+2. Clique em **Comparar**. O resultado diz quanto do vídeo tem português e o que falta, com uma prévia dos dois lados.
+3. Clique em **Montar no Editor**.
 
 Para vários originais, use **+ Adicionar à fila** e **Comparar a fila**. Cada um vira uma timeline no Editor.
 
@@ -95,6 +101,8 @@ As faixas **V1** e **A1** são o original; **V2** e **A2**, o português. A A2 �
   do lugar vermelho.
 - Para trocar outro pedaço, corte com **Ctrl+B** nas duas pontas e arraste para baixo.
 - **Ctrl+T** põe ou tira o fade de −3 dB de um corte, e **Pôr todos** põe em todos os cortes em que o som muda.
+- A **Sincronia** e o **Volume**, na faixa A2, já vêm ligados. Espere o **medindo…** acabar para ouvir o resultado.
+- A lista **O que falta**, à direita, leva a cada ponto que pede atenção e tem o botão que resolve cada um.
 - Tudo se salva sozinho.
 
 | Tecla | O que faz |
@@ -104,10 +112,11 @@ As faixas **V1** e **A1** são o original; **V2** e **A2**, o português. A A2 �
 | ↑ ↓ | corte anterior e seguinte |
 | Ctrl+B | cortar na agulha |
 | Ctrl+T | pôr ou tirar o fade do corte |
+| N | ir para o próximo da lista |
 | C | pôr o som do original no lugar escolhido |
 | I e O | marcar o começo e o fim de um trecho |
 | Ctrl+C e Ctrl+V | copiar o trecho e colar noutra timeline do mesmo original |
-| , e . | adiantar e atrasar o som de um pedaço em 1 frame |
+| , e . | adiantar e atrasar o som de um pedaço em 1 frame (com Shift, 10 milésimos de segundo) |
 | Ctrl+Z e Ctrl+Y | desfazer e refazer |
 | Ctrl + rolar | zoom |
 
@@ -116,7 +125,14 @@ O botão **Atalhos** do Editor mostra todas.
 ### 3. Gerar o som
 
 **Gerar o som (.mka)** grava a faixa ao lado do vídeo original, com o idioma português marcado. Com o MKVToolNix aberto, o
-vídeo e o som já entram nele, e juntar é com você. O nome da faixa se escolhe na setinha **▾** ao lado do botão.
+vídeo e o som já entram nele, e juntar é com você. O nome da faixa se escreve no alto do Editor, à direita.
+
+**Gerar sem reencodar** copia o som em português do vídeo, sem perder qualidade. Só são refeitos os cortes, os fades, os
+trechos com o som do original e os pedaços em que você mudou o volume. Ele tem limites:
+
+- um pedaço pode ficar até uns 15 milésimos de segundo fora do lugar, menos de meio frame. O outro botão é o mais exato;
+- funciona com AAC comum e Dolby Digital. Com HE-AAC, MP3, Opus, DTS ou um português em outra velocidade não dá: o Editor
+  diz o motivo e oferece o jeito normal.
 
 ## Onde ficam os arquivos
 
@@ -129,13 +145,14 @@ arquivos: dê uma olhada antes.
 ## Para quem vai mexer no código
 
 ```
-codigo\       o programa. Começa em dubvolta.py; a janela é app.py, e o Editor, editor.py
+codigo\       o programa. Começa em dubvolta.py; a janela é janela.py, e o Editor, editor.py
 testes\       os testes automáticos
 empacotar\    o ícone, o ffmpeg e o executável
 ```
 
 - `sync_engine.py` acha de onde veio cada cena; `quadros.py`, `chaves.py` e `dense.py` leem os vídeos sem abrir mais do que
-  precisam; `montagem.py` é a timeline; `tocador.py` toca e grava o som; `sistema.py` tem tudo o que é só do Windows.
+  precisam; `montagem.py` é a timeline; `encaixe.py` acerta o som; `tocador.py` toca e
+  grava o som, e `sem_reencodar.py` o copia; `janela.py`, `pecas.py` e `resumo.py` são as telas; `sistema.py` tem tudo o que é só do Windows.
 - Testes: `.venv\Scripts\python testes\todos.py`. Eles criam os próprios vídeos e não mexem nos seus dados.
 - Executável: `.venv\Scripts\python -m pip install pyinstaller` e `.venv\Scripts\python empacotar\gerar.py`.
 - [`windows.yml`](.github/workflows/windows.yml) faz as duas coisas no Windows do GitHub e, quando sai uma versão, põe o
@@ -143,11 +160,11 @@ empacotar\    o ícone, o ffmpeg e o executável
 
 ## O que já foi testado
 
-No Windows do GitHub (Server 2025, a base do Windows 11, com 4 núcleos e 16 GB):
+No Windows do GitHub (Server 2025, a base do Windows 11, com 4 núcleos e 16 GB), a versão 1.1 passou pela instalação com o
+`instalar.bat`, pelos testes automáticos e pelo `conferir.bat` do executável.
 
-- a instalação pelo `instalar.bat`, os testes automáticos e o executável;
-- o programa usado com teclado e mouse: arrastar os vídeos do Explorador, comparar, cada atalho do Editor, copiar um trecho de
-  uma timeline para outra, tocar com som (numa placa virtual) e mandar o som para o MKVToolNix aberto.
+O uso com teclado e mouse de verdade (arrastar do Explorador, os atalhos, tocar com som, o MKVToolNix aberto) foi testado
+lá na versão 1.0, e não foi repetido na 1.1.
 
 Ainda não foi testado num PC de casa. Se você usar num, conte como foi: qualquer resultado ajuda.
 
