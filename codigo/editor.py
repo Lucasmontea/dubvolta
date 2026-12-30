@@ -5,9 +5,13 @@ Em cima, uma tela ou duas (o original e o português lado a lado, para conferir 
   V2/A2  os vídeos em português, montados pela comparação. A A2, e só ela, vai para o arquivo final
   V1/A1  o original, inteiro (o som dele vem desligado: serve para comparar, e para completar o que falta em português)
 
+O som cai sozinho na boca dos atores (a chave Sincronia fina), e o do original no volume do português (Volume igual): quem mede
+os dois é o encaixe.py, atrás da janela, quando uma timeline abre.
+
 O que se faz aqui: ouvir, cortar (Ctrl+B), descer um pedaço do original para a faixa do português, aparar, pôr e tirar fades
-cruzados de -3 dB e gerar o .mka para o MKVToolNix. Tudo o que muda é guardado sozinho (montagem.GUARDADAS). As contas são do
-montagem.py e quem toca é o tocador.py, que só é carregado quando a primeira montagem abre.
+cruzados de -3 dB e gerar o .mka para o MKVToolNix, todo feito de novo (tocador.gerar) ou com o português copiado do vídeo
+(sem_reencodar.gerar). Tudo o que muda é guardado sozinho (montagem.GUARDADAS). As contas são do montagem.py e quem toca é o
+tocador.py, que só é carregado quando a primeira montagem abre.
 
 À esquerda, o Pool: as timelines guardadas, quantas a pessoa quiser de cada original. Um trecho copiado numa (Ctrl+C) entra em outra
 do mesmo original (Ctrl+V), sempre no mesmo lugar: é assim que ele continua sincronizado.
@@ -22,7 +26,7 @@ import threading
 import time
 import tkinter as tk
 from pathlib import Path
-from tkinter import font as tkfont, messagebox, simpledialog
+from tkinter import font as tkfont, messagebox
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageTk
@@ -30,22 +34,13 @@ from PIL import Image, ImageDraw, ImageTk
 import clipes
 import legenda
 import montagem
+import resumo
 import sistema
-from montagem import FADE, ORIGINAL, Montagem, curva
-from sistema import ESCALA, px
+from montagem import FADE, FAIXA, ORIGINAL, Montagem, curva
+from pecas import (ACESO, AVISO, AZUL, DESTAQUE, FALTA, FRACO, FUNDO, LETRA, LETRA_P, LINHA, NUMEROS, PAINEL, PRETO, TEXTO,
+                   TITULO, VERDE, Botao, Chave, Passos, Tabela, _rgb)
+from sistema import ESCALA, letra, px
 
-PRETO, FUNDO, PAINEL, LINHA = "#0b0b0c", "#1c1c1f", "#28282d", "#3a3a41"
-TEXTO, FRACO, ACESO, DESTAQUE = "#d6d6da", "#8b8b93", "#ffffff", "#e8563f"
-BOTAO, SOBRE = "#3a3a41", "#4a4a53"
-FAIXA = "Português"                                      # o nome da faixa de som, enquanto a pessoa não escolhe outro
-
-
-def letra(n, *jeito, nome="Segoe UI"):
-    """Uma letra de n pixels, na escala da tela. (Para o Tk, um tamanho negativo é em pixels.)"""
-    return nome, -px(n), *jeito
-
-
-LETRA, LETRA_P, TITULO, NUMEROS = letra(13), letra(12), letra(12, "bold"), letra(13, nome="Consolas")
 SEM_AV = ("Para usar o Editor falta instalar um componente, uma vez só. Cole no Prompt de Comando:\n\n"
           "python -m pip install av\n\nDepois feche o programa e abra de novo.")
 ATALHOS = (
@@ -53,145 +48,21 @@ ATALHOS = (
     ("Home  End", "começo e fim da timeline"), ("/", "ouvir em volta do que está escolhido"),
     ("Ctrl+B", "cortar na agulha: as duas faixas, ou só o pedaço escolhido"), ("B  A", "lâmina e seta"),
     ("Arrastar para baixo", "pôr o som do original na faixa do português"), ("C", "o mesmo, pelo teclado"),
+    ("N", "ir para o próximo da lista: o que está sem som, e o que convém ouvir"),
     ("Ctrl+T", "pôr ou tirar o fade do corte"), ("Del", "tirar o fade escolhido, ou apagar o pedaço"),
     ("I  O", "marcar o começo e o fim de um trecho (ou arraste por cima dele)"),
     ("Ctrl+C  Ctrl+V", "copiar o trecho, e colar em outra timeline do mesmo original"),
     ("Ctrl+S  Ctrl+Shift+S", "salvar (ela também se salva sozinha), e salvar uma cópia"),
-    (",  .", "adiantar e atrasar o pedaço 1 frame"), ("Ctrl+Z  Ctrl+Y", "desfazer e refazer"),
+    (",  .", "adiantar e atrasar o som do pedaço 1 frame (com Shift, 10 milésimos)"), ("Ctrl+Z  Ctrl+Y", "desfazer e refazer"),
     ("Ctrl + rolar", "zoom"), ("Ctrl e +   Ctrl e −", "aproximar e afastar"), ("Shift+Z", "ver a timeline inteira"),
     ("Esc", "soltar a escolha"))
-
-
-def _rgb(cor):
-    return np.array([int(cor[i:i + 2], 16) for i in (1, 3, 5)], np.uint8)
 
 
 def _s(segundos, casas=1):
     return f"{segundos:.{casas}f} s".replace(".", ",")
 
 
-# ------------------------------------------------------------------ peças da janela
-def _icone(w, nome, cor=TEXTO):
-    """O desenho de um botão, guardado na janela dele."""
-    prontos = w._root().__dict__.setdefault("_icones", {})
-    if (nome, cor) not in prontos:
-        prontos[nome, cor] = ImageTk.PhotoImage(_desenho(nome, cor, px(16)), master=w)
-    return prontos[nome, cor]
-
-
-def _desenho(nome, cor, lado):
-    k = 8
-    im = Image.new("RGBA", (lado * k, lado * k), (0, 0, 0, 0))
-    d, u = ImageDraw.Draw(im), lado * k / 16
-    poli = lambda *p: d.polygon([(x * u, y * u) for x, y in p], fill=cor)                 # noqa: E731
-    caixa = lambda x0, y0, x1, y1: d.rectangle((x0 * u, y0 * u, x1 * u, y1 * u), fill=cor)     # noqa: E731
-    risco = lambda w, *p: d.line([(x * u, y * u) for x, y in p], fill=cor, width=round(w * u), joint="curve")     # noqa: E731
-    if nome == "tocar":
-        poli((4, 2), (14, 8), (4, 14))
-    elif nome == "parar":
-        caixa(3.5, 2.5, 6.8, 13.5), caixa(9.2, 2.5, 12.5, 13.5)
-    elif nome in ("antes", "depois"):                    # corte anterior e seguinte
-        f = (lambda x: x) if nome == "depois" else (lambda x: 16 - x)
-        poli((f(3), 3), (f(10.5), 8), (f(3), 13)), poli((f(11), 3), (f(13), 3), (f(13), 13), (f(11), 13))
-    elif nome in ("menos1", "mais1"):                    # um frame
-        f = (lambda x: x) if nome == "mais1" else (lambda x: 16 - x)
-        poli((f(4), 3.5), (f(5.6), 3.5), (f(5.6), 12.5), (f(4), 12.5)), poli((f(7.5), 3.5), (f(13), 8), (f(7.5), 12.5))
-    elif nome == "seta":
-        poli((4, 1.5), (13, 9.2), (8.6, 9.6), (11, 14), (9, 15), (6.8, 10.6), (4, 13.4))
-    elif nome == "lamina":
-        poli((2, 5), (14, 5), (14, 11), (11.5, 11), (10.5, 9.8), (5.5, 9.8), (4.5, 11), (2, 11))
-        d.rectangle((5 * u, 6.9 * u, 11 * u, 7.9 * u), fill=(0, 0, 0, 0))
-    elif nome == "fade":
-        n = [i / 14 for i in range(15)]
-        risco(1.5, *[(2 + 12 * x, 13 - 10 * curva(x)) for x in n]), risco(1.5, *[(2 + 12 * x, 13 - 10 * curva(1 - x)) for x in n])
-    elif nome == "completar":
-        caixa(1.5, 9, 5, 14), caixa(11, 9, 14.5, 14), caixa(6.4, 9, 9.6, 14)
-        risco(1.4, (8, 1), (8, 6)), poli((5.4, 4.4), (10.6, 4.4), (8, 7.8))
-    elif nome in ("desfazer", "refazer"):
-        f = (lambda x: x) if nome == "desfazer" else (lambda x: 16 - x)
-        arco = [(f(8 - 5 * math.cos(a)), 9.5 - 5 * math.sin(a)) for a in np.linspace(.55, 3.6, 20)]
-        risco(1.7, *arco), poli((f(1), 6.8), (f(7.4), 7.6), (f(2.6), 1.6))
-    elif nome == "cortar":                               # uma linha que parte o pedaço em dois
-        caixa(1, 5, 6.2, 12), caixa(9.8, 5, 15, 12), risco(1.3, (8, 1.5), (8, 15))
-    elif nome == "apagar":
-        caixa(3.6, 5.4, 12.4, 14.6), caixa(2, 3, 14, 4.5), caixa(6, 1.4, 10, 3)
-        for x in (6, 9.2):
-            d.rectangle((x * u, 7 * u, (x + .8) * u, 13 * u), fill=(0, 0, 0, 0))
-    elif nome in ("filme", "sem_filme"):                 # esconder a imagem de uma faixa
-        caixa(1, 3, 15, 13)
-        for y in (4.2, 10.2):
-            for x in (2.2, 5.4, 8.6, 11.8):
-                d.rectangle((x * u, y * u, (x + 1.8) * u, (y + 1.6) * u), fill=(0, 0, 0, 0))
-        if nome == "sem_filme":
-            d.line([(1.5 * u, 14.5 * u), (14.5 * u, 1.5 * u)], fill=(0, 0, 0, 0), width=round(4 * u))
-            risco(1.6, (1.5, 14.5), (14.5, 1.5))
-    elif nome == "uma":
-        d.rectangle((2 * u, 3.5 * u, 14 * u, 12.5 * u), outline=cor, width=round(1.4 * u))
-    elif nome == "duas":
-        for x in (.6, 8.6):
-            d.rectangle((x * u, 4.5 * u, (x + 6.8) * u, 11.5 * u), outline=cor, width=round(1.4 * u))
-    elif nome == "lista":                                # o pool: um quadrinho e um nome por linha
-        for y in (2, 7, 12):
-            caixa(1.5, y, 5, y + 2.4), caixa(6.6, y + .4, 14.5, y + 2)
-    elif nome == "copiar":
-        d.rectangle((5.6 * u, 1.6 * u, 14 * u, 10.4 * u), outline=cor, width=round(1.4 * u)), caixa(2, 5.6, 10.4, 14.4)
-    elif nome == "colar":                                # um trecho que entra entre dois
-        caixa(1, 9.4, 4.6, 14), caixa(11.4, 9.4, 15, 14), caixa(5.8, 9.4, 10.2, 14)
-        d.rectangle((3.6 * u, 1.2 * u, 12.4 * u, 7 * u), outline=cor, width=round(1.4 * u))
-    elif nome == "tudo":
-        risco(1.5, (2, 3), (2, 13)), risco(1.5, (14, 3), (14, 13)), risco(1.5, (5, 8), (11, 8))
-        poli((3.4, 8), (6.6, 5.4), (6.6, 10.6)), poli((12.6, 8), (9.4, 5.4), (9.4, 10.6))
-    return im.resize((lado, lado), Image.LANCZOS)
-
-
-class Botao(tk.Label):
-    """Um botão chato e escuro. dica: o que aparece embaixo da timeline com o mouse em cima."""
-
-    def __init__(self, pai, texto="", acao=None, icone=None, dica="", cor=BOTAO, tinta=TEXTO, dicas=None, **kw):
-        self.icone, self.tinta, self.nome = icone, tinta, texto
-        self.folga = kw.pop("padx", px(10))
-        super().__init__(pai, text=texto, bg=cor, fg=tinta, font=kw.pop("font", LETRA), padx=self.folga, pady=kw.pop("pady", px(4)), **kw)
-        if icone:                                        # (só com desenho, a folga em volta dele tem de vir na largura)
-            self.configure(image=_icone(self, icone, tinta), height=px(25))
-            self.encurtar(not texto)
-        self.acao, self.cor, self.vivo, self.aceso, self.dicas = acao, cor, True, None, dicas
-        self.bind("<Enter>", lambda e: (self._pintar(True), dicas and dicas(dica)))
-        self.bind("<Leave>", lambda e: (self._pintar(False), dicas and dicas("")))
-        self.bind("<ButtonRelease-1>", self._soltou)
-
-    def _soltou(self, e):
-        if self.vivo and self.acao and 0 <= e.x < self.winfo_width() and 0 <= e.y < self.winfo_height():
-            self.acao()
-
-    def _pintar(self, sobre):
-        if self.aceso:
-            self["bg"] = self.aceso
-        else:
-            claro = "#" + "".join(f"{min(255, int(c) + 22):02x}" for c in _rgb(self.cor))
-            self["bg"] = claro if sobre and self.vivo else self.cor
-
-    def ligar(self, sim=True):
-        if sim != self.vivo:
-            self.vivo = sim
-            tinta = self.tinta if sim else "#5d5d65"
-            self.configure(fg=tinta, **({"image": _icone(self, self.icone, tinta)} if self.icone else {}))
-            self._pintar(False)
-
-    def acender(self, cor):
-        """cor de quem está ligado; None apaga."""
-        self.aceso = cor
-        self._pintar(False)
-
-    def trocar(self, icone):
-        if icone != self.icone:
-            self.icone = icone
-            self["image"] = _icone(self, icone, self.tinta)
-
-    def encurtar(self, sim):
-        """Só o desenho, sem o nome: para quando a janela é estreita."""
-        self.configure(**(dict(compound="none", width=px(16) + 2 * self.folga) if sim else dict(compound="left", width=0)))
-
-
+# ------------------------------------------------------------------ timeline
 class Zoom(tk.Canvas):
     """A régua de zoom: uma bolinha de 0 a 1."""
 
@@ -413,18 +284,25 @@ class Timeline(tk.Canvas):
         for a, z in m.buracos():
             if col := self._colunas(a, z):
                 tipo[1, slice(*col)] = TIPOS["falta"]
-        for p in m.pedacos:
+        for k, p in enumerate(m.pedacos):
             if (col := self._colunas(p.ini, p.fim)) is None:
                 continue
             i, f = col
             de = "original" if p.fonte == ORIGINAL else "portugues"
             tipo[1, i:f] = TIPOS[de + off["portugues"]]
-            alt[1, i:f] = self._onda(p.fonte, p.entra + (max(p.ini, self.frame(i)) - p.ini) / por_s, f - i, p.ganho)
-            nome, dura = "original" if p.fonte == ORIGINAL else Path(m.caminho(p.fonte)).stem, self.ed.duracao(p.fim - p.ini)
-            nomes.append((i, f, "a2", (f"{p.ganho:+.0f} dB  ".replace("-", "−") if p.ganho else "") + nome, dura))
+            partes, db = m.toca(k)
+            db += p.ganho
+            for (t, base), fim in zip(partes, [t * por_s for t, _ in partes[1:]] + [p.fim]):
+                if c := self._colunas(max(p.ini, t * por_s), fim):       # (o som pode mudar de lugar no meio do pedaço)
+                    alt[1, slice(*c)] = self._onda(p.fonte, max(t, self.frame(c[0]) / por_s) + base, c[1] - c[0], db)
+            nome, dura = "original" if p.fonte == ORIGINAL else m.nome_do_video(p.fonte), self.ed.duracao(p.fim - p.ini)
+            nomes.append((i, f, "a2", (f"{db:+.0f} dB  ".replace("-", "−") if round(db) else "") + nome, dura))
             if p.fonte != ORIGINAL:
                 self._imagens(q, "v2", p.fonte, p.ini, p.fim, p.entra, "portugues" if self.ed.v2 else "portugues_off", not self.ed.v2)
                 nomes.append((i, f, "v2", nome, dura))
+        for a, z in m.silencios():
+            if (z - a) * por_s * self.esc >= 1 and (c := self._colunas(a * por_s, z * por_s)):
+                alt[1, slice(*c)] = 0
         # o original
         pontas = [0, *sorted(m.cortes_a), m.dur]
         for a, z in zip(pontas, pontas[1:]):
@@ -995,6 +873,9 @@ class Pool(tk.Frame):
     def _em_duas(self, nome, larg):
         """O nome em até duas linhas. O que não couber some no meio: é o fim que distingue uma cópia da outra."""
         cabe = lambda t: self.negrito.measure(t) <= larg                       # noqa: E731
+        novela, _, episodio = nome.rpartition(" - ")
+        if novela and not cabe(nome) and cabe(novela) and cabe(episodio):
+            return f"{novela}\n{episodio}"
         palavras, um = nome.split(), ""
         while palavras and cabe(f"{um} {palavras[0]}".strip()):
             um = f"{um} {palavras.pop(0)}".strip()
@@ -1070,6 +951,8 @@ class Pool(tk.Frame):
                 menu.add_command(label="Trazer dela " + (f"o trecho marcado ({ed.de_ate(*t)})" if t else "um trecho (marque ele antes)"),
                                  command=lambda: ed.trazer_de(g.arq), state="normal" if t else "disabled")
             menu.add_separator()
+        if len(g.pts) > 1:
+            menu.add_command(label="Copiar a anotação dos capítulos", command=lambda: ed.anotar(g.arq))
         menu.add_command(label="Renomear…", command=lambda: self.renomear(g.arq))
         menu.add_command(label="Duplicar", command=lambda: ed.duplicar(g.arq))
         menu.add_command(label="Apagar…", command=lambda: ed.apagar_guardada(g))
@@ -1130,10 +1013,10 @@ class Monitor(tk.Frame):
         super().__init__(pai, bg=PRETO)
         self.rotulo = tk.Label(self, bg=PRETO, fg=FRACO, font=TITULO, height=1)
         self.rotulo.pack(fill="x", padx=px(8), pady=(px(5), px(3)))
-        self.tela = tk.Canvas(self, bg=PRETO, highlightthickness=0, bd=0, width=2, height=2)
+        self.tela = tk.Canvas(self, bg=PRETO, highlightthickness=0, bd=0, width=2, height=px(2))
         self.tela.pack(fill="both", expand=True)
         self.foto, self.tam, self.preto = None, (0, 0), None
-        self.texto = self.tela.create_text(0, 0, fill="#6d6d76", font=letra(15), justify="center")
+        self.texto = self.tela.create_text(0, 0, fill="#6d6d76", font=letra(14), justify="center")
         self.tela.bind("<Button-1>", lambda e: clicou())
         self.tela.bind("<Configure>", lambda e: self._centro())
 
@@ -1165,6 +1048,17 @@ class Monitor(tk.Frame):
 class Editor(tk.Frame):
     LADO, PAINEL_L, POOL_L = px(186), px(310), px(262)   # larguras: os cabeçalhos das faixas, o painel da direita e a lista
     FAIXAS = (("v2", "V2", "Português"), ("v1", "V1", "Original"), ("a1", "A1", "Original"), ("a2", "A2", "Português"))
+    PASSOS = ("Compare um vídeo: ele abre aqui já montado, com o português no lugar certo.",
+              "Complete o que ficou sem som: arraste o original para baixo.",
+              "Gere o som. A faixa sai em pt-BR, com o nome que você escolher, e já entra no MKVToolNix, se ele estiver aberto.")
+    AGORA = {                                            # o que dá para fazer com o que está escolhido, embaixo da timeline
+        None: ("Espaço toca", "← → um frame", "↑ ↓ de corte em corte", "N vai ao próximo da lista", "Ctrl+B corta", "Ctrl+Z desfaz"),
+        "buraco": ("Arraste o original para baixo, ou aperte C", "/ ouve em volta", "N vai ao próximo da lista"),
+        "corte": ("Ctrl+T põe ou tira o fade", "/ ouve em volta", "↑ ↓ de corte em corte"),
+        "original": ("Arraste para baixo, ou aperte C, para pôr este som no lugar do português", "Ctrl+B corta na agulha"),
+        "trecho": ("Ctrl+C copia", "C põe o som do original no trecho inteiro", "/ ouve em volta", "Del apaga o som", "Esc solta"),
+        "pedaco": ("/ ouve em volta", ", e . adiantam e atrasam o som 1 frame", "Ctrl+B corta na agulha", "Del apaga o som", "Esc solta"),
+        "lamina": ("Lâmina: cada clique corta a faixa em que se clica", "A volta para a seta")}
     SOM = {"a1": "original", "a2": "portugues"}
 
     def __init__(self, pai, app):
@@ -1173,15 +1067,17 @@ class Editor(tk.Frame):
         self.fila = queue.SimpleQueue()                  # o que as threads têm a dizer: funções para rodar aqui
         self.visivel, self.novas, self.ate, self.volta, self.salvar_em = False, False, None, None, None
         self.carregando = self.gerando = self.aviso = None
+        self.a_medir, self.vao = set(), {}               # os lugares cujo som ainda não foi medido; {corte: onde ele fica melhor}
         self.mexeu = self.pintou = 0.0                   # quando a agulha andou à mão, e quando a timeline foi refeita
         self.escuta = {"original": dict(mudo=True, solo=False), "portugues": dict(mudo=False, solo=False)}
         gosto = self._gosto()
         self.duas, self.v2 = gosto.get("duas", True), True               # uma tela ou duas; a imagem do português aparece?
         self.com_lista = gosto.get("lista", True)        # a lista de timelines aparece?
-        self.faixa = gosto.get("faixa") or FAIXA         # o nome da faixa de som no arquivo que sai
         self.com_legenda = tk.BooleanVar(self, gosto.get("legenda", True))             # a legenda em português sai junto?
         self.onde_salva, self.vivas = None, {}           # {arquivo: (montagem, hora dele)}: as que já foram abertas, com o desfazer
         self.copiado = None                              # (cópia da montagem, começo, fim) do trecho copiado
+        self.medindo, self.sem_jeito = None, set()       # a medição do som que está rodando, e o que ela não conseguiu medir
+        self.agora, self.ocupado = "", False             # agora: o que a linha de baixo diz, sem o mouse em cima de nada
         self.forma, self.tam, self.passando = 16 / 9, (0, 0), None
         self._montar()
         self._teclas()
@@ -1212,14 +1108,19 @@ class Editor(tk.Frame):
         topo.pack(fill="x", pady=(0, 1))
         self.btn_lista = b(topo, " Timelines", self._mostrar_lista, icone="lista", dica="Mostrar ou esconder a lista de timelines.")
         self.btn_lista.pack(side="left", padx=(px(8), px(2)))
-        self.nome = tk.Label(topo, bg=PAINEL, fg=ACESO, font=letra(14, "bold"), anchor="w")
-        self.nome.pack(side="left", padx=(px(12), px(8)), pady=px(7))
-        self.btn_gerar = b(topo, "Gerar o som (.mka)", self.gerar, cor=DESTAQUE, tinta=ACESO, font=letra(13, "bold"),
-                           dica="O som em português da A2, em AAC estéreo de 320 kbps, para juntar ao vídeo no MKVToolNix.")
-        self.btn_opcoes = b(topo, "▾", self._menu_gerar, cor=DESTAQUE, tinta=ACESO, font=letra(13, "bold"), padx=px(7),
-                            dica="O nome da faixa de som, e se a legenda em português sai junto.")
+        self.nome = tk.Label(topo, bg=PAINEL, fg=ACESO, font=letra(13, "bold"), anchor="w")
+        self.nome_todo, self.fonte_nome = "", tkfont.Font(font=self.nome["font"])
+        self.btn_gerar = b(topo, "Gerar o som (.mka)", self.gerar, cor=DESTAQUE, tinta=ACESO, font=letra(12, "bold"),
+                           dica="AAC estéreo de 320 kbps, para juntar ao vídeo no MKVToolNix. A faixa sai em pt-BR, com o nome aqui "
+                                "embaixo.")
+        self.btn_opcoes = b(topo, "▾", self._menu_gerar, cor=DESTAQUE, tinta=ACESO, font=letra(12, "bold"), padx=px(7),
+                            dica="Se a legenda em português sai junto com o som.")
         self.btn_opcoes.pack(side="right", padx=(1, px(10)), pady=px(6))
         self.btn_gerar.pack(side="right", padx=(px(6), 0), pady=px(6))
+        self.btn_copiar = b(topo, "Gerar sem reencodar", lambda: self.gerar(True),
+                            dica="Copia o português como está no vídeo e só refaz fades, cortes e o que veio do original. O nome da faixa "
+                                 "e o pt-BR vão junto. Um pedaço pode ficar uns 10 ms fora do lugar.")
+        self.btn_copiar.pack(side="right", padx=px(2))
         self.btn_abrir = b(topo, "Abrir…", self._menu_abrir, dica="Uma timeline guardada, ou a última comparação de novo.")
         self.btn_abrir.pack(side="right", padx=px(2))
         b(topo, "Atalhos", self._atalhos, dica="As teclas do Editor.").pack(side="right", padx=(px(2), px(2)))
@@ -1229,11 +1130,15 @@ class Editor(tk.Frame):
         self.btn_uma = b(topo, " Uma tela", lambda: self._telas(False), icone="uma",
                          dica="Uma tela só: a V2 por cima da V1. Esconda a V2 para ver o original.")
         self.btn_uma.pack(side="right", padx=(px(8), 1))
+        self.nome.pack(side="left", padx=(px(12), px(8)), pady=px(7))                    # (os botões primeiro: falta de lugar é com o nome)
         self.recado = tk.Label(topo, bg=PAINEL, fg=FRACO, font=LETRA, anchor="w")
         self.recado.pack(side="left", fill="x", expand=True, padx=px(8))
-        self.pronto = None                               # o último som gerado: um clique no recado abre a pasta dele
-        self.recado.bind("<Button-1>", lambda e: self.pronto and self.pronto.name in self.recado["text"] and sistema.mostrar(self.pronto))
-        self.barra = tk.Canvas(self, height=3, bg=PAINEL, highlightthickness=0, bd=0)
+        # o último som gerado: (o arquivo, o recado dele, tudo sobre ele). Um clique no recado abre a pasta dele
+        self.pronto = None, "", ""
+        self.recado.bind("<Enter>", lambda e: self.dica(self.recado_inteiro()))
+        self.recado.bind("<Leave>", lambda e: self.dica())
+        self.recado.bind("<Button-1>", lambda e: self.pronto[0] and self.pronto[1] == self.recado["text"] and sistema.mostrar(self.pronto[0]))
+        self.barra = tk.Canvas(self, height=px(3), bg=PAINEL, highlightthickness=0, bd=0)
         self.barra.pack(fill="x")
         self.barra.create_rectangle(0, 0, 0, 3, fill=DESTAQUE, outline="", tags="f")
 
@@ -1245,15 +1150,15 @@ class Editor(tk.Frame):
         cab = tk.Frame(baixo, bg=PAINEL, width=self.LADO)
         cab.pack(side="left", fill="y")
         cab.pack_propagate(False)
-        self.relogio = tk.Label(cab, text="00:00:00:00", bg=PAINEL, fg=ACESO, font=letra(18, nome="Consolas"))
+        self.relogio = tk.Label(cab, text="00:00:00:00", bg=PAINEL, fg=ACESO, font=letra(17, nome="Consolas"))
         self.relogio.place(x=0, y=1, width=self.LADO - 1, height=REGUA)
         self.cabs, self.sm = {}, {}
         for faixa, sigla, txt in self.FAIXAS:
             f = self.cabs[faixa] = tk.Frame(cab, bg="#303036")
             cor = "#3f9a70" if txt == "Português" else "#4a78bd"
             tk.Frame(f, bg=cor, width=px(4)).pack(side="left", fill="y")
-            tk.Label(f, text=sigla, bg="#303036", fg=ACESO, font=letra(13, "bold")).place(x=px(12), y=px(2), height=px(20))
-            tk.Label(f, text=txt, bg="#303036", fg=TEXTO, font=LETRA).place(x=px(40), y=px(2), height=px(20))
+            tk.Label(f, text=sigla, bg="#303036", fg=ACESO, font=letra(12, "bold")).place(x=px(12), y=0, height=px(23))
+            tk.Label(f, text=txt, bg="#303036", fg=TEXTO, font=LETRA).place(x=px(40), y=0, height=px(23))
             if faixa == "v2":
                 self.btn_v2 = b(f, " Esconder", self._esconder_v2, icone="filme", font=LETRA_P, padx=px(6), pady=0, cor="#45454d",
                                 dica="Esconde ou mostra a imagem do português. O som não muda.")
@@ -1265,8 +1170,14 @@ class Editor(tk.Frame):
                 w.place(x=px(12) + px(32) * k, y=px(23), width=px(28), height=px(19))
                 self.sm[self.SOM[faixa], que] = w
             if faixa in self.SOM:
-                tk.Label(f, text="é o som final" if faixa == "a2" else "para comparar", bg="#303036", fg=FRACO, font=LETRA_P
-                         ).place(x=px(80), y=px(23), height=px(19))
+                diz = tk.Label(f, text="é o som final" if faixa == "a2" else "para comparar", bg="#303036", fg=FRACO, font=LETRA_P)
+                diz.place(x=px(80), y=px(23), height=px(19))
+        self.a2_txt, self.chaves = diz, {}               # (a A2 é a última) o que o som dela faz sozinho
+        for nome, txt, dica in (
+                ("encaixa", "Sincronia fina", "O som em português cai na boca dos atores, e o que tocaria duas vezes num corte fica "
+                                              "calado. A imagem não sai do lugar."),
+                ("nivela", "Volume igual", "O som do original que você põe na A2 fica no volume do português. O português não muda.")):
+            self.chaves[nome] = Chave(f, txt, lambda n=nome: self._automatico(n), dica, self.dica, "#303036")
         self.tl = Timeline(baixo, self)
         self.tl.pack(side="left", fill="x", expand=True)
 
@@ -1313,6 +1224,24 @@ class Editor(tk.Frame):
         self.lado.pack(side="right", fill="y", padx=(1, 0))
         self.lado.pack_propagate(False)
 
+        def campo(pai, var, dica, **k):
+            e = tk.Entry(pai, textvariable=var, bg=FUNDO, fg=ACESO, insertbackground=ACESO, relief="flat", highlightthickness=1,
+                         highlightbackground=LINHA, highlightcolor=DESTAQUE, **k)
+            for ev in ("<Return>", "<Escape>"):
+                e.bind(ev, lambda _: self.tl.focus_set())
+            e.bind("<Enter>", lambda _: self.dica(dica))
+            e.bind("<Leave>", lambda _: self.dica())
+            return e
+        fx = tk.Frame(self.lado, bg=PAINEL)              # o nome da faixa de som, embaixo dos botões que geram ela
+        fx.pack(fill="x", padx=px(12), pady=(px(8), 0))
+        tk.Label(fx, text="Nome da faixa", bg=PAINEL, fg=TEXTO, font=LETRA_P).pack(side="left")
+        tk.Label(fx, text="pt-BR", bg=PAINEL, fg=FRACO, font=LETRA_P).pack(side="right")
+        self.nome_faixa = tk.StringVar(value=self._gosto().get("faixa") or FAIXA)
+        self.ent_faixa = campo(fx, self.nome_faixa, "O nome que a faixa de som leva no arquivo, nos dois jeitos de gerar. Fica guardado "
+                               "para os próximos episódios.", width=8, font=LETRA)
+        self.ent_faixa.pack(side="left", fill="x", expand=True, padx=px(8), ipady=px(2))
+        self.ent_faixa.bind("<FocusOut>", lambda e: self._da_faixa())
+
         def secao(titulo, **onde):
             f = tk.Frame(self.lado, bg=PAINEL)
             f.pack(**{"fill": "x", "padx": 12, **onde})
@@ -1321,9 +1250,8 @@ class Editor(tk.Frame):
             a = tk.Label(topo, text=titulo, bg=PAINEL, fg=FRACO, font=TITULO, anchor="w")
             a.pack(side="left")
             return f, topo, a
-        esco, _, _ = secao("ESCOLHIDO", side="bottom", pady=(px(6), px(10)))
-        self.esc_txt = tk.Label(esco, bg=PAINEL, fg=TEXTO, font=LETRA, anchor="nw", justify="left", wraplength=self.PAINEL_L - px(26),
-                                height=2)
+        esco, self.esc_topo, _ = secao("ESCOLHIDO", side="bottom", pady=(px(6), px(10)))
+        self.esc_txt = tk.Label(esco, bg=PAINEL, fg=TEXTO, font=LETRA, anchor="nw", justify="left", height=px(3))
         self.esc_txt.pack(fill="x", pady=(px(2), px(4)))
         self.esc_bot = tk.Frame(esco, bg=PAINEL, height=px(28))
         self.esc_bot.pack(fill="x")
@@ -1334,11 +1262,7 @@ class Editor(tk.Frame):
         fl = tk.Frame(fd, bg=PAINEL)
         fl.pack(fill="x", pady=(px(4), 0))
         self.dur_fade = tk.StringVar(value=str(FADE))
-        ent = tk.Entry(fl, textvariable=self.dur_fade, width=3, bg=FUNDO, fg=ACESO, insertbackground=ACESO, relief="flat",
-                       highlightthickness=1, highlightbackground=LINHA, highlightcolor=DESTAQUE, justify="center", font=NUMEROS)
-        ent.pack(side="left", ipady=px(2))
-        for ev in ("<Return>", "<Escape>"):
-            ent.bind(ev, lambda e: self.tl.focus_set())
+        campo(fl, self.dur_fade, "Quantos frames o fade dura.", width=3, justify="center", font=NUMEROS).pack(side="left", ipady=px(2))
         tk.Label(fl, text="frames", bg=PAINEL, fg=FRACO, font=LETRA_P).pack(side="left", padx=(px(4), px(5)))
         self.btn_fades = b(fl, "Pôr todos", self.fades_em_todos, dica="Em todos os cortes que ainda não têm fade.", padx=px(6),
                            font=LETRA_P)
@@ -1347,15 +1271,14 @@ class Editor(tk.Frame):
                          font=LETRA_P)
         self.btn_sem.pack(side="right")
         fa, topo_fa, self.fa_tit = secao("", fill="both", expand=True, pady=(px(8), px(4)))
-        self.btn_tudo = b(topo_fa, "completar todos", self.completar_tudo, font=LETRA_P, padx=px(6),
+        self.btn_tudo = b(topo_fa, "Completar todos", self.completar_tudo, font=LETRA_P, padx=px(6),
                           dica="Põe o som do original em todos os lugares que estão sem som.")
         self.btn_tudo.pack(side="right")
-        self.lista = tk.Listbox(fa, bg=FUNDO, fg=TEXTO, font=LETRA, relief="flat", bd=0, highlightthickness=0, activestyle="none",
-                                selectbackground="#4a4a53", selectforeground=ACESO, exportselection=0, height=2, takefocus=0)
+        self.fa_dica = tk.Label(fa, bg=PAINEL, fg=TEXTO, font=LETRA_P, anchor="w", justify="left", wraplength=self.PAINEL_L - px(26))
+        self.fa_dica.pack(fill="x", pady=(px(3), 0))
+        self.lista = Tabela(fa, [("", 58), ("", None), ("", 98)], escolheu=self._da_lista, abriu=lambda k: self.ouvir(),
+                            botoes={2: self._resolver})
         self.lista.pack(fill="both", expand=True, pady=(px(5), 0))
-        self.lista.bind("<<ListboxSelect>>", self._da_lista)
-        self.lista.bind("<Double-Button-1>", lambda e: self.ouvir())
-        self.lista.bind("<ButtonRelease-1>", lambda e: self.after_idle(self.tl.focus_set))
         self.itens = []
 
         # do outro lado, a lista de timelines; no meio, as telas
@@ -1369,12 +1292,16 @@ class Editor(tk.Frame):
         self.mon = Monitor(self.telas, tocar), Monitor(self.telas, tocar)
         self.telas.bind("<Configure>", lambda e: self._tamanho())
 
-        # antes de haver montagem
-        self.capa = tk.Frame(self, bg=PAINEL)
-        self.capa_txt = tk.Label(self.capa, bg=PAINEL, fg=TEXTO, font=letra(16), justify="center", wraplength=px(640))
-        self.capa_txt.pack(pady=(0, px(16)))
-        self.capa_lista = tk.Frame(self.capa, bg=PAINEL)
-        self.capa_lista.pack()
+        # antes de haver montagem: o que fazer, e as que ficaram no meio; ou só um aviso, enquanto uma abre
+        self.capa = tk.Frame(self, bg=FUNDO)
+        self.capa_txt = tk.Label(self.capa, bg=FUNDO, fg=TEXTO, font=letra(15), justify="center", wraplength=px(640))
+        self.comeco = tk.Frame(self.capa, bg=FUNDO)
+        Passos(self.comeco, self.PASSOS).pack(fill="x")
+        f = tk.Frame(self.comeco, bg=FUNDO)
+        f.pack(fill="x", pady=(px(12), 0))
+        b(f, "Ir para a comparação", lambda: self.app.abas.select(0)).pack(side="left")
+        self.recentes_tit = tk.Label(self.comeco, text="CONTINUE DE ONDE PAROU", bg=FUNDO, fg=FRACO, font=TITULO, anchor="w")
+        self.recentes = Tabela(self.comeco, [("", None), ("", 150), ("", 170)], escolheu=self.abrir_guardada, alto=28)
         self.fer["colar"].ligar(False)
         self._arrumar_telas()
         self._mostrar_lista(self.com_lista)
@@ -1402,6 +1329,8 @@ class Editor(tk.Frame):
                 "<Control-t>": self.fade_no_corte, "<Control-b>": self.cortar, "<Control-B>": self.cortar,
                 "b": lambda: self._lamina(True), "B": lambda: self._lamina(True), "a": lambda: self._lamina(False),
                 "A": lambda: self._lamina(False), "<comma>": lambda: self.deslizar(-1), "<period>": lambda: self.deslizar(1),
+                "<less>": lambda: self.deslizar(-1, True), "<greater>": lambda: self.deslizar(1, True),
+                "n": self.proximo, "N": self.proximo,
                 "i": lambda: self.marcar(0), "I": lambda: self.marcar(0), "o": lambda: self.marcar(1), "O": lambda: self.marcar(1),
                 "<Control-c>": self.copiar, "<Control-v>": self.colar, "<Control-s>": self._salvar_ja,
                 "<Control-Shift-s>": self.salvar_copia, "<Control-Shift-S>": self.salvar_copia,
@@ -1423,20 +1352,44 @@ class Editor(tk.Frame):
         sobra = H - sum(w.winfo_reqheight() for w in (self.topo, self.barra, self.ferr, self.linha)) - 2
         lados = self.PAINEL_L + (self.POOL_L if self.com_lista else 0)
         telas = (W - lados) / 2 / self.forma + px(26)        # (com duas telas da maior largura que cabe)
-        self.tl.medir(max(sobra * .45, sobra - telas))
+        self.tl.medir(max(sobra * .45, sobra - max(telas, px(410))))             # (410: para a lista do que falta também aparecer)
+        if sobra - self.tl.alto < px(400):                   # (senão, o título que menos faz falta dá o lugar dele para a lista)
+            self.esc_topo.pack_forget()
+        else:
+            self.esc_topo.pack(fill="x", before=self.esc_txt)
         for faixa, w in self.cabs.items():
             y, h = self.tl.y[faixa]
             w.place(x=0, y=y, width=self.LADO - 1, height=h)
+        junto = h < px(84)                                   # (a A2 baixinha: as duas chaves lado a lado)
+        for k, (nome, w) in enumerate(self.chaves.items()):
+            w.txt["text"] = (("Sincronia", "Volume") if junto else ("Sincronia fina", "Volume igual"))[k]
+            w.place(x=px(12 + 94 * k if junto else 12), y=px(48 if junto else 47 + 19 * k))
         for nome in ("seta", "lamina", "cortar", "fade", "completar", "apagar", "copiar", "colar"):
             self.fer[nome].encurtar(W < px(1440))
         for w in (self.btn_lista, self.btn_uma, self.btn_duas):
-            w.encurtar(W < px(1140))
+            w.encurtar(W < px(1240))
+        self._por_nome()
 
-    def dica(self, txt):
-        self.linha["text"] = txt
+    def _por_nome(self, nome=None):
+        """O nome da timeline, sem o meio quando é comprido demais: metade do lugar é dos recados."""
+        self.nome_todo = t = self.nome_todo if nome is None else nome
+        lugar = self.winfo_width() - sum(w.winfo_reqwidth() + px(12) for w in self.topo.winfo_children()
+                                         if w not in (self.nome, self.recado))
+        if self.fonte_nome.measure(t) > (cabe := max(px(110), lugar * .5)):
+            n = next(n for n in range(len(t) // 2, 0, -1) if n == 1 or self.fonte_nome.measure(t[:n] + "…" + t[-n:]) <= cabe)
+            t = t[:n].rstrip(" .-") + "…" + t[-n:].lstrip(" .-")
+        self.nome["text"] = t
+
+    def dica(self, txt=""):
+        """Embaixo da timeline: o que faz o que está debaixo do mouse ou, sem nada ali, o que dá para fazer agora."""
+        self.linha.configure(text=txt or self.agora, fg=TEXTO if txt else FRACO)
 
     def dizer(self, txt, erro=False):
-        self.recado.configure(text=txt, fg="#ff9d92" if erro else FRACO)
+        self.recado.configure(text=txt, fg=FALTA if erro else FRACO)
+
+    def recado_inteiro(self):
+        """O recado sem cortes ou, se ele é do último som gerado, tudo sobre esse som."""
+        return self.pronto[2] if self.pronto[1] == self.recado["text"] else self.recado["text"]
 
     def progresso(self, f):
         self.barra.coords("f", 0, 0, self.barra.winfo_width() * f, 3)
@@ -1460,20 +1413,20 @@ class Editor(tk.Frame):
 
     # ------------------------------------------------ sem montagem
     def _vazio(self, txt=None):
-        """A tela de quando não há nada aberto: o que fazer, e as montagens guardadas."""
-        for w in self.capa_lista.winfo_children():
-            w.destroy()
-        self.capa_txt["text"] = txt or ("Compare um vídeo e volte aqui: ele já abre montado.\n"
-                                        "Ou continue um que você deixou no meio:")
-        if not txt:
-            recentes = montagem.guardadas()[:8]
-            for g in recentes:
-                Botao(self.capa_lista, f"{g.nome}   ·   {montagem.quando(g.quando)}", lambda a=g.arq: self.abrir_guardada(a), anchor="w",
-                      cor="#34343a", dicas=self.dica).pack(fill="x", pady=px(2), ipadx=px(10), ipady=px(3))
-            if not recentes:
-                self.capa_txt["text"] = "Compare um vídeo e volte aqui: ele já abre montado."
+        """A tela de quando não há nada aberto. txt: só um aviso, enquanto uma abre."""
+        if txt:
+            self.comeco.pack_forget()
+            self.capa_txt["text"] = txt
+            self.capa_txt.place(relx=.5, rely=.4, anchor="center")
+        else:
+            self.capa_txt.place_forget()
+            self.recentes.sel = []
+            self.recentes.por([(g.arq, [g.nome, (f"{g.vazios} sem som", FALTA) if g.vazios else ("completa", VERDE),
+                                        (montagem.quando(g.quando), FRACO)]) for g in montagem.guardadas()[:12]])
+            for w, onde in ((self.recentes_tit, dict(fill="x", pady=(px(24), px(4)))), (self.recentes, dict(fill="both", expand=True))):
+                w.pack(**onde) if self.recentes.dados else w.pack_forget()
+            self.comeco.pack(fill="both", expand=True, padx=px(20), pady=px(16))
         self.capa.place(relx=0, rely=0, relwidth=1, relheight=1)
-        self.capa_txt.pack_configure(pady=(max(px(60), self.winfo_height() // 4), px(16)))
         self.capa.lift()
 
     def _menu_abrir(self):
@@ -1515,7 +1468,8 @@ class Editor(tk.Frame):
                 "Continuar nela?\n\n“Não” abre esta comparação como uma timeline nova, e a outra continua na lista.",
                 default="yes", parent=self):
             return self.abrir_guardada(minha.arq)
-        self._carregar(lambda: montagem.da_comparacao(r), "Montando a timeline…")
+        self._carregar(lambda: montagem.da_comparacao(r), "Montando a timeline…",
+                       nome=resumo.titulo(Path(r.a).stem, self._lembra("titulos", {})))
 
     def abrir_guardada(self, arq):
         self.relatorio = self.app.report                 # (a comparação que já estava aberta não toma o lugar dela)
@@ -1528,8 +1482,13 @@ class Editor(tk.Frame):
             return m if m and hora == arq.stat().st_mtime_ns else Montagem.ler(arq)
         self._carregar(ler, "Abrindo a timeline…", arq)
 
-    def _carregar(self, ler, txt, lugar=None):
-        """ler() roda fora da janela e devolve a montagem. lugar: o arquivo dela, se ela já era uma das guardadas."""
+    def _lembra(self, que, senao):
+        """O que a aba da comparação lembra de uma vez para a outra."""
+        return getattr(self.app, "lembra", {}).get(que, senao)
+
+    def _carregar(self, ler, txt, lugar=None, nome=None):
+        """ler() roda fora da janela e devolve a montagem. lugar: o arquivo dela, se ela já era uma das guardadas. nome: o de uma
+        que está nascendo, se não for o do arquivo."""
         if self.gerando:
             return self.dizer("Espere o som ficar pronto antes de abrir outra timeline.", True)
         self.carregando = vez = object()
@@ -1543,7 +1502,7 @@ class Editor(tk.Frame):
                 import tocador                           # só agora: quem não usa o Editor não paga por ele
                 m = ler()
                 forma = tocador.forma(m.original)
-                fim = lambda: self._abrir(m, forma, lugar)                                 # noqa: E731
+                fim = lambda: self._abrir(m, forma, lugar, nome)                           # noqa: E731
             except ImportError as e:
                 txt = SEM_AV if e.name in ("av", None) or "av" in str(e) else str(e)
                 fim = lambda: self._falhou(txt)                                            # noqa: E731
@@ -1561,14 +1520,17 @@ class Editor(tk.Frame):
             self._vazio()
         messagebox.showerror("Editor", txt, parent=self)
 
-    def _abrir(self, m, forma, lugar):
+    def _abrir(self, m, forma, lugar, nome=None):
         import tocador
         self.salvar()
         onde, nova = None, lugar is None
         if self.m and montagem.mesmo_original(self.m, m):              # outra do mesmo original: abre no mesmo ponto
             onde = self.toc.onde(), self.tl.ini, self.tl.esc, self.tl.trecho
         if nova:
-            lugar, m.nome = montagem.vaga(m)
+            lugar, m.nome = montagem.vaga(m, nome)
+            m.ligar(nivela=self._gosto().get("nivela", True))          # (como a pessoa deixou da última vez)
+        self._parar_de_medir()
+        self.sem_jeito = set()
         self.carregando, self.m, self.forma, self.onde_salva = None, m, forma, lugar
         self.capa.place_forget()
         if self.toc:                                     # (o que já foi lido dos vídeos que as duas têm continua servindo)
@@ -1582,7 +1544,7 @@ class Editor(tk.Frame):
         self._escutar()
         self._medidas()
         self._arrumar_telas()
-        self.nome["text"] = m.nome
+        self._por_nome(m.nome)
         self.tl.abrir(m, self.ondas, self.minis)
         if onde:
             self.tl.ver(*onde[1:3])
@@ -1597,15 +1559,18 @@ class Editor(tk.Frame):
         self.tl.focus_set()
         fora = m.faltam()
         if fora:
-            self.dizer("Não encontrei " + ", ".join(Path(x).name for x in fora) + ". Esses pedaços ficam mudos.", True)
+            quais, um = ", ".join(Path(x).stem for x in fora), len(fora) == 1
+            self.dizer(f"Não encontrei {quais}: sem ele, esses pedaços ficam mudos." if um else
+                       f"Não encontrei {len(fora)} vídeos desta timeline, e sem eles os pedaços ficam mudos: {quais}.", True)
         else:
             n = len(m.buracos())
             self.dizer(f"{len(m.pedacos)} pedaços" + (f" · {n} lugar{'es' if n > 1 else ''} sem som" if n else ""))
 
     def _pedir_ondas(self, tudo=False):
         """Pede o desenho do som: primeiro o português, na ordem da timeline, e depois o original."""
-        por_s = float(self.m.rate)
-        self.ondas.pedir([(p.fonte, p.entra, p.entra + (p.fim - p.ini) / por_s) for p in self.m.pedacos])
+        por_s, m = float(self.m.rate), self.m
+        bases = [[b for _, b in m.toca(i)[0]] for i in range(len(m.pedacos))]
+        self.ondas.pedir([(p.fonte, min(bs) + p.ini / por_s, max(bs) + p.fim / por_s) for p, bs in zip(m.pedacos, bases)])
         if tudo:
             self.ondas.pedir([(ORIGINAL, 0, self.m.dur / por_s)])
 
@@ -1624,6 +1589,7 @@ class Editor(tk.Frame):
         """O programa vai fechar."""
         if self.gerando:
             self.gerando["parar"] = True
+        self._parar_de_medir()
         for w, tarefa in ((self, self.tique), (self, self.aviso), (self.tl, self.tl.pendente)):
             if tarefa:
                 w.after_cancel(tarefa)
@@ -1674,17 +1640,19 @@ class Editor(tk.Frame):
         nome = self._na_lista(lambda: montagem.renomear(arq, nome))
         if nome:
             for m in {id(m): m for m in (self.vivas.get(arq, (None,))[0], self.m if arq == self.onde_salva else None) if m}.values():
-                m.nome, m.mexida = nome, True
+                m.nome = nome
+                m.dela()
             if arq == self.onde_salva:
-                self.nome["text"] = nome
+                self._por_nome(nome)
 
     def apagar_guardada(self, g):
         if self.gerando and g.arq == self.onde_salva:
             return self.dizer("Espere o som ficar pronto antes de apagar esta timeline.", True)
-        if not messagebox.askyesno("Apagar timeline", f"Apagar “{g.nome}” da lista?\n\nO que você editou nela se perde. Os vídeos e os "
-                                   "sons já gerados continuam no lugar.", default="no", parent=self):
+        if not messagebox.askyesno("Apagar timeline", f"Apagar “{g.nome}” da lista?\n\nO que você editou nela se perde. Os vídeos e "
+                                   "os sons já gerados continuam no lugar.", default="no", parent=self):
             return
         if g.arq == self.onde_salva:
+            self._parar_de_medir()
             self.salvar_em = self.carregando = None      # (senão ela voltaria a ser guardada)
             self._fechar_midia(esperar=False)
             self.m = self.tl.m = self.onde_salva = None
@@ -1693,6 +1661,15 @@ class Editor(tk.Frame):
         self._na_lista(lambda: g.arq.unlink(missing_ok=True))
         if not self.m:
             self._vazio()                                # (a lista da tela vazia, já sem ela)
+
+    def anotar(self, arq):
+        """Copia de que capítulos esta timeline foi feita, no formato escolhido na aba da comparação."""
+        m = self.m if arq == self.onde_salva else Montagem.ler(arq)
+        txt = resumo.anotacao(resumo.titulo(Path(m.original).stem, self._lembra("titulos", {})), resumo.capitulos(m),
+                              self._lembra("formato", 0))
+        self.clipboard_clear()
+        self.clipboard_append(txt)
+        self.dizer("Anotação copiada: é só colar.")
 
     def trazer_de(self, arq):
         """O trecho marcado, tirado de outra timeline da lista sem precisar abrir ela."""
@@ -1720,6 +1697,10 @@ class Editor(tk.Frame):
                 self.progresso(self.gerando["f"])
             elif self.visivel:
                 self._da_comparacao()
+            if self.medindo:
+                self.a2_txt["text"] = f"medindo… {self.medindo['f'] * 100:.0f}%"
+            elif self.m and self.visivel and self.a_medir - self.sem_jeito:
+                self._medir()                            # (mesmo com uma comparação rodando: sem isto, o que se ouve está fora do lugar)
         finally:
             self.tique = self.after(espera, self._tique)
 
@@ -1747,14 +1728,71 @@ class Editor(tk.Frame):
         self.minis.esperar(tocando or mexendo < .35)
         return self.toc.falta() if tocando else 8 if mexendo < 1.0 else 60
 
+    def _comparando(self):
+        return bool(getattr(self.app, "busy", False) or getattr(self.app, "queue_running", False))
+
     def _da_comparacao(self):
-        """Com uma comparação rodando atrás, o andamento dela aparece aqui também."""
-        ocupado = bool(getattr(self.app, "busy", False) or getattr(self.app, "queue_running", False))
-        if ocupado:
-            self.dizer("Comparação: " + self.app.status.get())
-        elif getattr(self, "_ocupado", False):
-            self.dizer("Comparação pronta: use Abrir… para montar." if self.m else "")
-        self._ocupado = ocupado
+        """A comparação que rodava atrás acabou: monta ela, se não há nada aberto. (O andamento aparece em cima, em todas as abas.)"""
+        antes, self.ocupado = self.ocupado, self._comparando()
+        r = self.app.report
+        if antes and not self.ocupado and r is not None and r is not self.relatorio and r.segments:
+            if self.m:
+                self.dizer("Comparação pronta: use Abrir… para montar.")
+            else:
+                self.mostrar()
+
+    # ------------------------------------------------ o som no lugar e no volume certos
+    def _medir(self):
+        """Mede, atrás da janela, o som dos pedaços que ainda não foram medidos (montagem.medir)."""
+        self.medindo = g = dict(f=0.0, parar=False, m=self.m, onde=self.onde_salva, deu=None, acabou=threading.Event())
+        self.a2_txt["text"], copia = "medindo…", self.m.copia()
+
+        def trabalho():
+            erro = None
+            try:
+                g["deu"] = copia.medir(lambda f: g.update(f=f), lambda: g["parar"])
+            except Exception as e:                       # noqa: BLE001 — sem a medida, o som fica junto com a imagem, como antes
+                erro = str(e) or type(e).__name__
+            finally:
+                g["acabou"].set()
+            self.fila.put(lambda: self._mediu(g, erro))
+        threading.Thread(target=trabalho, daemon=True).start()
+
+    def _parar_de_medir(self):
+        if self.medindo:
+            self.medindo["parar"], self.medindo, self.a2_txt["text"] = True, None, "é o som final"
+
+    def _mediu(self, g, erro):
+        if g is not self.medindo:                        # (outra timeline foi aberta no meio)
+            return
+        self.medindo, self.a2_txt["text"] = None, "é o som final"
+        foram, tapou = self.m.saber(*g["deu"]) if g["deu"] else (0, 0)
+        self.sem_jeito = self.m.falta_medir()            # (o que não deu agora não se tenta de novo até ela reabrir)
+        self._mudou()
+        if erro:
+            if Path(self.m.original).is_file():          # (se é o original que sumiu, isso já está dito)
+                self.dizer(f"Não consegui medir o som: {erro}. Ele fica junto com a imagem.", True)
+            return
+        n, ouvir = sum(p.fonte != ORIGINAL for p in self.m.pedacos), len(self.m.duvidas())
+        if self.m.encaixa and not self.gerando:
+            self.dizer(f"Sincronia fina pronta em {n} pedaço{'s' if n != 1 else ''}."
+                       + (f" {foram} corte{'s foram' if foram > 1 else ' foi'} para um lugar melhor." if foram else "")
+                       + (f" O português tapou {tapou} buraquinho{'s' if tapou > 1 else ''}." if tapou else "")
+                       + (f" Convém ouvir {ouvir if ouvir > 1 else 'um'} deles: na lista." if ouvir else ""))
+
+    def _automatico(self, qual):
+        """Liga ou desliga a sincronia fina ou o volume igual."""
+        if not self.m:
+            return
+        sim = not getattr(self.m, qual)
+        self.m.ligar(**{qual: sim})
+        if qual == "nivela":
+            self._gosto(nivela=sim)                      # (vale para as próximas timelines também)
+        self._mudou()
+        self.dizer({("encaixa", True): "Sincronia fina ligada: o som cai na boca dos atores.",
+                    ("encaixa", False): "Sincronia fina desligada: o som fica junto com a imagem do arquivo.",
+                    ("nivela", True): "Volume igual ligado: o original toca no volume do português.",
+                    ("nivela", False): "Volume igual desligado: o original toca no volume dele."}[qual, sim])
 
     # ------------------------------------------------ as telas
     def _telas(self, duas):
@@ -1793,7 +1831,8 @@ class Editor(tk.Frame):
 
     def _tamanho(self):
         """As telas têm sempre o mesmo tamanho, o maior que cabe."""
-        W, H = self.telas.winfo_width() // (2 if self.duas else 1) - 12, self.telas.winfo_height() - self.mon[0].rotulo.winfo_reqheight() - 16
+        W = self.telas.winfo_width() // (2 if self.duas else 1) - px(12)
+        H = self.telas.winfo_height() - self.mon[0].rotulo.winfo_reqheight() - px(16)
         if W < 40 or H < 40:
             return
         w = min(W, round(H * self.forma))
@@ -1816,7 +1855,7 @@ class Editor(tk.Frame):
         self.passando = agora
         esq, dir_ = self.mon
         org = "ORIGINAL", "#93c0fa"
-        nome = p and Path(self.m.caminho(p.fonte)).stem
+        nome = p and self.m.nome_do_video(p.fonte)
         pt = (nome if p and self.tam[0] < px(400) else f"PORTUGUÊS  ·  {nome}" if p else "PORTUGUÊS", "#7ae0b2")
         if self.duas:
             esq.dizer(*org)
@@ -1903,7 +1942,9 @@ class Editor(tk.Frame):
             self.toc.mudou()
             self.mexeu = time.monotonic()
             self._pedir_ondas()
-        self.passando = None
+        self.passando, self.a_medir = None, self.m.falta_medir()
+        for nome, chave in self.chaves.items():
+            chave.por(getattr(self.m, nome))
         if self.tl.alvo() is None:
             self.tl.sel = None
         self.tl.pedir()
@@ -2041,7 +2082,8 @@ class Editor(tk.Frame):
         self.tl.mostrar(a, z)
         self.tl.marcar(a, z)
         if not veio:
-            return self.dizer(f"“{de.nome}” não tem som neste trecho." if veio is None else "Este trecho já está igual aqui.", veio is None)
+            return self.dizer("Este trecho já está igual aqui." if veio is not None else f"“{de.nome}” não tem som neste trecho.",
+                              veio is None)
         self._mudou()
         fora = sorted({Path(x).name for x in self.m.faltam()} & {Path(de.caminho(p.fonte)).name for p in de.pedacos})
         if fora:
@@ -2053,15 +2095,20 @@ class Editor(tk.Frame):
         a = self.tl.alvo()
         return self.m.em(a[1]) if a and a[0] == "pedaco" else None
 
-    def deslizar(self, frames):
+    def deslizar(self, para, pouco=False):
+        """Atrasa (para = 1) ou adianta (-1) o som do pedaço escolhido: 1 frame, ou 10 milésimos de segundo."""
         i = self._pedaco()
         if i is None:
             return self.dizer("Escolha um pedaço para adiantar ou atrasar.", True)
         if self.m.pedacos[i].fonte == ORIGINAL:
             return self.dizer("O som do original já está no lugar dele.", True)
-        if self.m.deslizar(i, frames / float(self.m.rate)):
+        if self.m.deslizar(i, para * (.01 if pouco else 1 / float(self.m.rate))):
             self._mudou()
-            self.dizer(f"Pedaço {'atrasado' if frames > 0 else 'adiantado'} em 1 frame.")
+            self.dizer(self._a_mao(self.m.pedacos[i]) or "O som voltou para o lugar.")
+
+    @staticmethod
+    def _a_mao(p):
+        return f"Som {'atrasado' if p.mao > 0 else 'adiantado'} {abs(p.mao) * 1000:.0f} ms à mão." if abs(p.mao) >= .0005 else ""
 
     def volume(self, db):
         i = self._pedaco()
@@ -2110,6 +2157,8 @@ class Editor(tk.Frame):
         self.tl.lamina = sim
         self.tl.delete("sopro")
         self._luzes()
+        if self.m:
+            self.escolheu()
 
     def _soltar(self):
         self._lamina(False)
@@ -2117,44 +2166,93 @@ class Editor(tk.Frame):
 
     # ------------------------------------------------ o painel do lado
     def _refazer_lista(self):
-        """O que falta, e o que já foi completado com o original, em ordem."""
-        por_s = float(self.m.rate)
-        faltam = [(a, z, "buraco") for a, z in self.m.buracos()]
-        self.itens = sorted(faltam + [(p.ini, p.fim, "pedaco") for p in self.m.pedacos if p.fonte == ORIGINAL])
-        self.lista.delete(0, "end")
-        for k, (a, z, tipo) in enumerate(self.itens):
-            txt = "sem som" if tipo == "buraco" else "original"
-            self.lista.insert("end", f"  {self.tempo(a, True)[3:]}    {_s((z - a) / por_s)}    {txt}")
-            self.lista.itemconfig(k, foreground="#ff9d92" if tipo == "buraco" else "#9fc4f5")
-        n = len(faltam)
-        self.fa_tit["text"] = f"SEM SOM ({n})" if n else "TUDO TEM SOM"
-        self.btn_tudo.ligar(n > 0)
+        """O que está sem som, o que convém ouvir, os cortes que ficam melhores noutro lugar e, no fim, o que já foi completado com
+        o original."""
+        por_s, self.vao = float(self.m.rate), self.m.melhores()
+        self.itens = sorted([(a, z, "buraco") for a, z in self.m.buracos()] + [(a, z, "ouvir") for a, z in self.m.duvidas()]
+                            + [(c, c + 1, "corte") for c in self.vao]
+                            + [(p.ini, p.fim, "original") for p in self.m.pedacos if p.fonte == ORIGINAL])
+        linhas = []
+        for tipo, titulo, botao, cor in (("buraco", "SEM SOM", "Completar", FALTA), ("ouvir", "CONVÉM OUVIR", "Já ouvi", AVISO),
+                                         ("corte", "MELHOR NO SILÊNCIO", "Mover", AVISO),
+                                         ("original", "COM O SOM DO ORIGINAL", "Tirar", AZUL)):
+            seus = [(a, z) for a, z, t in self.itens if t == tipo]
+            if seus:
+                linhas.append((None, [f"{titulo} ({len(seus)})"]))
+                linhas += [((tipo, a), [(self.tempo(a, True)[3:] if a < 3600 * por_s else self.tempo(a, True), cor),
+                                        (self._para_onde(a, True) if tipo == "corte" else resumo.segundos((z - a) / por_s), cor), botao])
+                           for a, z in seus]
+        self.lista.por(linhas)
+        faltam, ouvir = (sum(t == tipo for *_, t in self.itens) for tipo in ("buraco", "ouvir"))
+        self.fa_tit.configure(text="O QUE FALTA" if faltam or ouvir else "TUDO TEM SOM", fg=FRACO if faltam or ouvir else VERDE)
+        self.fa_dica["text"] = (
+            "Clique num deles, ou em Completar." if faltam else
+            "A música não ajudou a acertar o som destes. Ouça e, se precisar, corrija com as teclas , e ." if ouvir else
+            "Já dá para gerar. Se quiser, mova estes cortes: a música passa melhor ao lado." if self.vao else
+            "Já dá para gerar o som (.mka).")
+        self.btn_tudo.ligar(faltam)
 
-    def _da_lista(self, _e=None):
-        s = self.lista.curselection()
-        if not s or not self.m:
-            return
-        a, z, tipo = self.itens[s[0]]
+    def _para_onde(self, corte, curto=False):
+        """Quanto este corte andaria para ficar no silêncio."""
+        n = self.vao[corte] - corte
+        quanto = f"{abs(n)} frame{'s' if abs(n) > 1 else ''}"
+        return (f"{quanto} ▸" if n > 0 else f"◂ {quanto}") if curto else f"{quanto} {'depois' if n > 0 else 'antes'}"
+
+    def proximo(self):
+        """O próximo da lista que ainda pede alguma coisa, depois da agulha; do último, volta ao primeiro."""
+        f, pedem = self.toc.onde(), [(tipo, a) for a, _, tipo in self.itens if tipo != "original"]
+        if not pedem:
+            return self.dizer("Tudo tem som, e não há nada para conferir.")
+        self.lista.escolher(next((x for x in pedem if x[1] > f), pedem[0]))
+
+    def _da_lista(self, chave):
+        """Um clique numa linha: vai para lá, com a timeline perto o bastante para arrastar o original para baixo."""
+        tipo, a = chave
+        z = next(z for x, z, t in self.itens if (t, x) == chave)
         self.ir(a)
-        self.tl.mostrar_perto(a, z, 4, 10)               # (perto o bastante para arrastar o original para baixo)
-        self.tl.escolher(tipo, a)
+        self.tl.mostrar_perto(a, z, 4, 10)
+        self.tl.escolher(tipo if tipo in ("buraco", "corte") else "pedaco", a)
+        self.after_idle(self.tl.focus_set)
+
+    def _resolver(self, chave):
+        """O botão de uma linha: completa, diz que já ouviu, leva o corte para o silêncio, ou tira o som do original dali."""
+        self.lista.escolher(chave)
+        if chave[0] == "buraco":
+            self.completar()
+        elif chave[0] == "original":
+            self.apagar()
+        elif chave[0] == "corte":
+            anda = self._para_onde(chave[1])
+            if (novo := self.m.ao_silencio(chave[1])) is not None:
+                self.tl.sel = ("corte", novo)
+                self._mudou()
+                self.dizer(f"O corte andou: ele estava no meio da música e ficou {anda}. Ctrl+Z desfaz.")
+        elif self.m.ouvi(self.m.em(chave[1])):
+            self._mudou(som=False)
 
     def escolheu(self):
         """Mostra no painel o que está escolhido, e o que dá para fazer com ele."""
         for w in self.esc_bot.winfo_children():
             w.destroy()
         por_s, a = float(self.m.rate), self.tl.alvo()
+        self.agora = "   ·   ".join(self.AGORA["lamina" if self.tl.lamina else a and a[0]])
+        self.dica()
+        onde = a[1] if a and a[0] in ("buraco", "pedaco", "corte") else None
+        self.lista.escolher(*((t, x) for x, _, t in self.itens if x == onde and (t == "corte") == (a[0] == "corte")), avisar=False,
+                            rolar=False)
         botoes = []
         if not a:
-            txt = "Nada. Clique num pedaço, num corte ou num lugar sem som."
+            txt = "Nada. Clique num pedaço, num corte ou num lugar sem som, na timeline."
         elif a[0] == "buraco":
             txt = f"Sem som: arraste o original para baixo.\n{self.tempo(a[1])} · {_s((a[2] - a[1]) / por_s, 2)}"
             botoes = [("Completar com o original", self.completar, "O mesmo que arrastar o original para baixo (C).")]
         elif a[0] == "corte":
             ant, dep = self.m.fades.get(a[1], (0, 0))
             txt = (f"Fade cruzado −3 dB\n{self.tempo(a[1])} · {ant + dep} frames" if ant + dep else
-                   f"Corte sem fade\n{self.tempo(a[1])}")
-            botoes = [("Tirar o fade", self.apagar, "Só este (Del).") if ant + dep else ("Pôr o fade", self.fade_no_corte, "Só neste (Ctrl+T)."),
+                   f"Corte sem fade\n{self.tempo(a[1])}"
+                   + (f"\nA música passa melhor {self._para_onde(a[1])}." if a[1] in self.vao else ""))
+            botoes = [("Tirar o fade", self.apagar, "Só este (Del).") if ant + dep else
+                      ("Pôr o fade", self.fade_no_corte, "Só neste (Ctrl+T)."),
                       ("Ouvir", self.ouvir, "Toca de 2 s antes a 2 s depois (/).")]
         elif a[0] == "original":
             txt = f"Original\n{self.tempo(a[1])} · {_s((a[2] - a[1]) / por_s, 2)}"
@@ -2168,18 +2266,37 @@ class Editor(tk.Frame):
                       ("Ouvir", self.ouvir, "Toca de 2 s antes a 2 s depois (/)."),
                       ("Pôr o original", self.completar, "O som do original no trecho inteiro (C).")]
         else:
-            p = self.m.pedacos[self.m.em(a[1])]
-            nome = "Som do original" if p.fonte == ORIGINAL else Path(self.m.caminho(p.fonte)).stem
-            txt = (f"{nome}\n{self.tempo(p.ini)} · {_s((p.fim - p.ini) / por_s, 2)}"
-                   + (f" · {p.ganho:+.0f} dB".replace("-", "−") if p.ganho else ""))
+            i = self.m.em(a[1])
+            p, auto = self.m.pedacos[i], self.m.toca(i)[1]
+            nome = "Som do original" if p.fonte == ORIGINAL else self.m.nome_do_video(p.fonte)
+            db = f" · {p.ganho + auto:+.1f} dB".replace("-", "−").replace(".", ",").replace(",0 ", " ") if p.ganho or auto else ""
+            txt = f"{nome}\n{self.tempo(p.ini)} · {_s((p.fim - p.ini) / por_s, 2)}{db}\n{self._do_som(p)}"
             botoes = [("Ouvir", self.ouvir, "Toca de 2 s antes a 2 s depois (/)."),
                       ("− dB", lambda: self.volume(-1), "Mais baixo."), ("+ dB", lambda: self.volume(1), "Mais alto.")]
             if p.fonte != ORIGINAL:
-                botoes += [("◂ 1f", lambda: self.deslizar(-1), "Adianta o som deste pedaço 1 frame (,)."),
-                           ("1f ▸", lambda: self.deslizar(1), "Atrasa o som deste pedaço 1 frame (.).")]
-        self.esc_txt["text"] = txt
+                botoes += [("◂ 1f", lambda: self.deslizar(-1), "Adianta o som deste pedaço 1 frame (,). Com Shift, 10 milésimos."),
+                           ("1f ▸", lambda: self.deslizar(1), "Atrasa o som deste pedaço 1 frame (.). Com Shift, 10 milésimos.")]
+        self.esc_txt.configure(text=txt, wraplength=0 if a else self.PAINEL_L - px(26))
         for nome, acao, dica in botoes:
             Botao(self.esc_bot, nome, acao, dica=dica, padx=px(7), dicas=self.dica).pack(side="left", padx=(0, px(4)))
+
+    def _do_som(self, p):
+        """O que a sincronia fina e a mão fizeram com o som deste pedaço."""
+        mao, partes = self._a_mao(p), self.m.atrasos(p)
+        if p.fonte == ORIGINAL:
+            return "No volume do português." if self.m.nivela and self.m.niveis else ""
+        if not self.m.encaixa or not partes:
+            return mao
+        if mao:
+            return mao
+        if any(como in ("nada", "video") for _, _, como in partes):
+            return "Aqui a música não ajudou: ouça este."
+        if abs(partes[0][1]) >= 1:                       # (uma música que se repete: a dos créditos)
+            return f"A música daqui estava {_s(abs(partes[0][1]), 1)} {'atrasada' if partes[0][1] > 0 else 'adiantada'}."
+        ms = [f"{abs(d) * 1000:.0f} ms {'atrasado' if d > 0 else 'adiantado'}" for _, d, _ in partes if abs(d) >= .0005]
+        if len(ms) > 1:
+            return f"Corrigido: {ms[0]}, {ms[1].replace(' ms', '')}."
+        return f"O som do vídeo estava {ms[0]}." if ms else "O som do vídeo já estava no lugar."
 
     def _atalhos(self):
         j = tk.Toplevel(self, bg=PAINEL)
@@ -2197,56 +2314,70 @@ class Editor(tk.Frame):
     # ------------------------------------------------ gerar o som
     def _menu_gerar(self):
         menu = tk.Menu(self, tearoff=0)
-        menu.add_command(label=f"Nome da faixa de som: {self.faixa}…", command=self._nome_da_faixa)
         menu.add_checkbutton(label="Gerar também a legenda em português, se houver", variable=self.com_legenda,
                              command=lambda: self._gosto(legenda=self.com_legenda.get()))
         menu.tk_popup(self.btn_gerar.winfo_rootx(), self.btn_gerar.winfo_rooty() + self.btn_gerar.winfo_height() + 2)
 
-    def _nome_da_faixa(self):
-        nome = simpledialog.askstring("Nome da faixa de som", "O nome que o MKVToolNix e o player vão mostrar:",
-                                      initialvalue=self.faixa, parent=self)
-        if nome and nome.strip():
-            self.faixa = nome.strip()
-            self._gosto(faixa=self.faixa)
-            self.dizer(f"A faixa de som vai se chamar “{self.faixa}”.")
-        self.tl.focus_set()
+    def _da_faixa(self):
+        """O nome que a faixa de som leva no arquivo. Vale também para as próximas vezes."""
+        nome = " ".join(self.nome_faixa.get().split()) or FAIXA
+        self.nome_faixa.set(nome)
+        if nome != self._gosto().get("faixa", FAIXA):
+            self._gosto(faixa=nome)
+        return nome
 
-    def gerar(self):
+    def gerar(self, copiando=False, sabe=False):
+        """O som final num .mka. copiando: com o português copiado do vídeo, sem reencodar. sabe: já se perguntou dos buracos."""
         if self.gerando:
             self.gerando["parar"] = True
             return
         if not self.m:
             return
+        titulo = "Gerar sem reencodar" if copiando else "Gerar o som"
         fora = self.m.faltam()
         if fora:
-            return messagebox.showerror("Gerar o som", "Não encontrei " + ", ".join(Path(x).name for x in fora)
+            return messagebox.showerror(titulo, "Não encontrei " + ", ".join(Path(x).name for x in fora)
                                         + ".\n\nVeja se o disco dele está ligado.", parent=self)
         bs = self.m.buracos()
-        if bs:
+        if bs and not sabe:
             onde = ", ".join(self.tempo(a, True)[3:] for a, _ in bs[:6]) + ("…" if len(bs) > 6 else "")
             if not messagebox.askyesno(
-                    "Gerar o som", f"{len(bs)} lugar{'es ainda estão' if len(bs) > 1 else ' ainda está'} sem som: {onde}.\n\n"
-                    f"No arquivo, {'eles ficam' if len(bs) > 1 else 'ele fica'} em silêncio. Gerar assim mesmo?", default="no", parent=self):
+                    titulo, f"{len(bs)} lugar{'es ainda estão' if len(bs) > 1 else ' ainda está'} sem som: {onde}.\n\n"
+                    f"No arquivo, {'eles ficam' if len(bs) > 1 else 'ele fica'} em silêncio. Gerar assim mesmo?",
+                    default="no", parent=self):
                 return
         o = Path(self.m.original)
-        saida = o.with_name(f"{o.stem} (áudio sincronizado).mka")
+        saida = o.with_name(f"{o.stem} ({'áudio sem reencodar' if copiando else 'áudio sincronizado'}).mka")
         tem = [x.name for x in (saida, Path(f"{o.with_suffix('')}{legenda.SAIDA}")) if x.exists() and (x == saida or self.com_legenda.get())]
         if tem and not messagebox.askyesno(
-                "Gerar o som", (f"“{tem[0]}” já existe. Trocar pelo novo?" if len(tem) == 1 else
+                titulo, (f"“{tem[0]}” já existe. Trocar pelo novo?" if len(tem) == 1 else
                                 f"“{tem[0]}” e “{tem[1]}” já existem. Trocar pelos novos?"), default="yes", parent=self):
             return
         self.toc.parar()
         self.salvar()
         self.gerando = g = dict(f=0.0, parar=False)
-        self.btn_gerar.configure(text="Cancelar")
-        self.dizer("Gerando o som…")
-        copia, nome, com_legenda = self.m.copia(), self.faixa, self.com_legenda.get()
+        este, outro = (self.btn_copiar, self.btn_gerar) if copiando else (self.btn_gerar, self.btn_copiar)
+        este.configure(text="Cancelar")
+        outro.ligar(False)
+        self.dizer("Copiando o som…" if copiando else "Gerando o som…")
+        if not self.medindo and self.a_medir - self.sem_jeito:
+            self._medir()
+        copia, med, nome, com_legenda = self.m.copia(), self.medindo, self._da_faixa(), self.com_legenda.get()
+        if med:
+            self.dizer("Medindo o som antes de gerar…")
 
         def trabalho():
+            import sem_reencodar
             import tocador
             t = time.monotonic()
             try:
-                fora = tocador.gerar(copia, saida, lambda f: g.update(f=f), lambda: g["parar"], nome)
+                while med and not med["acabou"].wait(.1):
+                    g["f"] = med["f"] * .3
+                    if g["parar"]:
+                        raise tocador.Parou
+                if med and med["deu"]:
+                    copia.saber(*med["deu"])
+                feito = (sem_reencodar if copiando else tocador).gerar(copia, saida, lambda f: g.update(f=f), lambda: g["parar"], nome)
                 srts, frase = [], ""
                 if com_legenda:                          # (o som já está pronto: um problema nela não estraga nada)
                     self.fila.put(lambda: self.dizer("O som está pronto. Agora a legenda…"))
@@ -2257,33 +2388,61 @@ class Editor(tk.Frame):
                 abriu = sistema.mkvtoolnix_aberto()
                 if abriu:
                     sistema.abrir_no_mkvtoolnix(o, saida, *srts)
-                fim = lambda: self._gerou(saida, fora, abriu, time.monotonic() - t, srts=srts, frase=frase)       # noqa: E731
+                fim = lambda: self._gerou(saida, feito, abriu, time.monotonic() - t, nome, srts, frase)           # noqa: E731
             except tocador.Parou:
-                fim = lambda: self._gerou(None, None, False, 0, "Cancelado: nada foi gravado.")                   # noqa: E731
+                fim = lambda: self._nao_gerou("Cancelado: nada foi gravado.")                                     # noqa: E731
+            except sem_reencodar.NaoDa as e:
+                porque = str(e)
+                fim = lambda: self._nao_gerou("Este som não dá para copiar.", porque)                             # noqa: E731
             except Exception as e:                       # noqa: BLE001 — o motivo aparece na tela
-                msg = str(e) or type(e).__name__
-                fim = lambda: self._gerou(None, None, False, 0, f"Não consegui gerar o som: {msg}")               # noqa: E731
+                msg = f"Não consegui gerar o som: {str(e) or type(e).__name__}"
+                fim = lambda: (self._nao_gerou(msg), messagebox.showerror(titulo, msg, parent=self))              # noqa: E731
             self.fila.put(fim)
         threading.Thread(target=trabalho, daemon=True).start()
 
-    def _gerou(self, saida, fora, abriu, levou, erro=None, srts=(), frase=""):
+    def _parou_de_gerar(self):
         self.gerando = None
         self.progresso(0)
         self.btn_gerar.configure(text="Gerar o som (.mka)")
-        self.pronto = saida
-        if erro:
-            self.dizer(erro, True)
-            if not erro.startswith("Cancelado"):
-                messagebox.showerror("Gerar o som", erro, parent=self)
-            return
-        certo = fora is not None and abs(fora) < 5
-        self.dizer(f"Pronto em {levou:.0f} s: {saida.name}" + (f" · {frase}" if frase else "")
-                   + (" · já está no MKVToolNix" if abriu else " · clique para ver"))
+        self.btn_copiar.configure(text="Gerar sem reencodar")
+        for w in (self.btn_gerar, self.btn_copiar):
+            w.ligar()
+
+    def _nao_gerou(self, msg, porque=None):
+        """porque: o motivo de não dar para copiar este som. Aí se oferece o outro jeito."""
+        self._parou_de_gerar()
+        self.dizer(msg, True)
+        if porque and messagebox.askyesno(
+                "Gerar sem reencodar", porque + "\n\nGerar do jeito normal, em AAC de 320 kbps?", default="yes", parent=self):
+            self.gerar(sabe=True)
+
+    def _gerou(self, saida, feito, abriu, levou, nome, srts=(), frase=""):
+        """feito: o sem_reencodar.Feito, ou quantos ms o som ficou fora do lugar. nome: o da faixa. srts, frase: a
+        legenda que saiu junto, e o que dizer dela."""
+        self._parou_de_gerar()
+        copiou = hasattr(feito, "parte")
+        fora = feito.fora if copiou else feito
+        onde = (f" · {frase}" if frase else "") + (" · já está no MKVToolNix" if abriu else " · clique para ver")
+        if copiou:
+            diz = f"{int(feito.parte * 100)}% copiado" + onde
+            partes = [f"{resumo.segundos(s)} {que}" for nome, que in (
+                ("original", "do original"), ("volume", "com o volume mudado"), ("formato", "de vídeos em outro formato"),
+                ("corte", "de cortes e fades")) if (s := feito.refeito.get(nome, 0)) >= .5]
+            tudo = "   ·   ".join((f"Faixa “{nome}”, em pt-BR", f"{feito.formato}, como no vídeo",
+                                   *([f"Refeito: {resumo.em_lista(partes)}"] if partes else []),
+                                   f"Nenhum pedaço a mais de {math.ceil(feito.erro * 1000)} ms do lugar", saida.name))
+        else:
+            diz = f"Pronto em {max(1, levou):.0f} s: {saida.name}" + onde
+            tudo = f"Faixa “{nome}”, em pt-BR   ·   {saida.name}"
+        self.pronto = saida, diz, tudo
+        self.dizer(diz)
+        if copiou:
+            self.dica(tudo)
         registrar = getattr(self.app, "_record_created_file", None)
         if registrar:
-            registrar(saida, "Som em português sincronizado")
+            registrar(saida, "Som sem reencodar, do Editor" if copiou else "Som sincronizado, do Editor")
             for srt in srts:
                 registrar(srt, "Legenda em português nos tempos do original")
-        if not certo:
+        if fora is None or abs(fora) >= 5:
             self.dizer(f"{saida.name} está pronto, mas " + ("não consegui conferir se ele ficou no lugar" if fora is None else
                        f"ele ficou {_s(abs(fora) / 1000, 3)} {'atrasado' if fora > 0 else 'adiantado'}") + ". Ouça antes de usar.", True)

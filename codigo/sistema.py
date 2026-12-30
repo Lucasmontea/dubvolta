@@ -10,6 +10,7 @@ sistema — tudo o que é do Windows, num lugar só: o resto do programa não pr
   identidade, achar   um HD externo que voltou com outra letra continua sendo o mesmo
   sem_pressa          a thread das miniaturas trabalha com o que sobra do processador
   ESCALA, px          a janela na resolução da tela, com os tamanhos na escala do Windows (100%, 125%, 150%...)
+  letra, rolar        as letras e a roda do mouse, do jeito do Windows (as telas são as mesmas da versão de Mac)
   mostrar             abre a pasta com o arquivo selecionado
   mkvmerge e outras   onde o MKVToolNix está, se está aberto, e como pôr os arquivos nele
   registrar           o que der errado fica escrito em registro.txt
@@ -31,7 +32,11 @@ from ctypes import wintypes as w
 from pathlib import Path
 
 NOME = "DubVolta"
-VERSAO = "1.0 (Windows)"
+VERSAO = "1.1 (Windows)"
+PASTAS = "Explorador de Arquivos"                               # quem mostra as pastas
+MENU = ("<Button-3>",)                                         # os cliques que abrem um menu
+MAO = "hand2"                                                  # o ponteiro em cima do que se clica
+VARIAS = 0x4                                                   # a tecla que escolhe mais de uma linha (Ctrl), no estado de um clique
 TITULO = NOME                                                  # o da janela
 PASTA = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))        # onde está o programa
 DADOS = Path(os.environ.get("DUBVOLTA_DADOS") or
@@ -248,6 +253,19 @@ ESCALA = _escala()
 def px(n) -> int:
     """n pixels de uma tela em 100%, na escala desta."""
     return round(n * ESCALA)
+
+
+NUMEROS = "Consolas"                                           # a letra em que todos os números têm a mesma largura
+
+
+def letra(n, *jeito, nome="Segoe UI"):
+    """Uma letra na escala da tela. (Para o Tk, um tamanho negativo é em pixels; e a Segoe UI pede 1 a mais que a do Mac.)"""
+    return nome, -px(n + 1), *jeito
+
+
+def rolar(onde, fazer):
+    """Liga a roda do mouse em cima deste widget: fazer(pixels), positivo para cima."""
+    onde.bind("<MouseWheel>", lambda e: fazer(e.delta * ESCALA / 2))
 
 
 def mostrar(path):

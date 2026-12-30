@@ -1,6 +1,6 @@
 """
 conferir — o programa testa a si mesmo neste computador, do começo ao fim, em menos de um minuto: cria três vídeos pequenos,
-compara, abre no Editor, toca sem volume, gera o .mka e mede se o som saiu no lugar.
+compara, abre no Editor, toca sem volume, gera o .mka dos dois jeitos e mede se o som saiu no lugar.
 
     conferir.bat    ou    python codigo\\dubvolta.py --conferir [--calado]
 
@@ -192,10 +192,9 @@ class Conferir:
             setattr(messagebox, nome, lambda titulo="", texto="", **k: self.avisos.append(f"{titulo}: {texto}"))
         self.app = a = app.App()
         a.report_callback_exception = lambda *e: (traceback.print_exception(*e), self.avisos.append(f"{e[0].__name__}: {e[1]}"))
-        a.path_a.set(str(self.original))
-        a._set_pts([str(x) for x in self.pts])
+        a._videos(str(self.original), [str(x) for x in self.pts])
         a._start()
-        self.rodar(lambda: a.report is not None and str(a.btn_editor["state"]) == "normal", 120, "comparar")
+        self.rodar(lambda: a.report is not None and a.btn_editor.vivo and not a.busy, 120, "comparar")
         achados = sorted((s["a0"], s["a1"], a.report.locate_b(s["v"] * s["a0"] + s["c"])) for s in a.report.segments)
         ini = 0
         for c, de, n in PARTES:
@@ -227,14 +226,15 @@ class Conferir:
             return f"não tocou: {disse}"
         raise Errado(f"tocar: a agulha andou {foi} frames em 3 s ({disse})")
 
-    def gerar(self):
-        ed = self.app.editor
-        ed.gerar()
-        self.rodar(lambda: not ed.gerando, 60, "gerar o som")
-        medidas = _fora_do_lugar(ed.pronto, self.sons) if ed.pronto else [None]
+    def gerar(self, copiando=False, folga=5):
+        ed, nome = self.app.editor, "gerar sem reencodar" if copiando else "gerar o som"
+        ed.pronto = None, "", ""
+        ed.gerar(copiando)
+        self.rodar(lambda: not ed.gerando, 60, nome)
+        medidas = _fora_do_lugar(ed.pronto[0], self.sons) if ed.pronto[0] else [None]
         texto = ", ".join("?" if x is None else f"{x:+.1f}" for x in medidas)
-        if any(x is None or abs(x) > 5 for x in medidas):
-            raise Errado(f"gerar o som: fora do lugar, em ms: {texto}")
+        if any(x is None or abs(x) > folga for x in medidas):
+            raise Errado(f"{nome}: fora do lugar, em ms: {texto}")
         return f"fora do lugar, em ms: {texto}"
 
     def tudo(self):
@@ -252,6 +252,7 @@ class Conferir:
             self.etapa("tocar", self.tocar)
             self.foto("editor")
             self.etapa("gerar o som", self.gerar)
+            self.etapa("gerar sem reencodar", lambda: self.gerar(True, 15))
             self.dizer(f"\nmemória no pico: {_pico():.0f} MB, sem contar o ffmpeg")
             self.dizer("TUDO CERTO")
             return True

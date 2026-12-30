@@ -47,6 +47,7 @@ CLIP = 3.0                # trecho do original usado num checkpoint
 TEST_CLIP = 1.2           # trecho usado na busca binária
 MATCH = 0.82              # correlação mínima (assinatura) para "bate"
 FINE_OK = 0.75            # correlação mínima (frame a frame) para "bate"
+CONVERTER = 0.85          # a parte da barra que é da conversão de fps, quando ela é feita
 EXTEND_OK = 0.90          # idem, para esticar um trecho para dentro de um buraco
 
 
@@ -1109,20 +1110,24 @@ class Engine:
         original_bs = list(self.bs)
         if self.normalize_pt_fps:
             target_fps = self.infoA["fps"]
-            converted_bs = []
+            converted_bs, andou = [], []
             for i, path in enumerate(original_bs, 1):
                 self._check_cancel()
-                label = f"Convertendo português {i}/{len(original_bs)} para {target_fps:.3f} fps…"
+                label = f"Convertendo português {i}/{len(original_bs)} para {target_fps:.3f} fps…".replace(".", ",")
 
-                def conversion_progress(x, label=label):
+                def conversion_progress(x, label=label, i=i):
                     self._check_cancel()
-                    self.on_progress(0.04 * x, label)
+                    andou.append(1)
+                    self.on_progress(CONVERTER * (i - 1 + x) / len(original_bs), label)
 
                 converted = convert_fps(path, target_fps, conversion_progress, self.infoA["fps_expr"])
                 converted_bs.append(converted)
                 if converted != path:
                     conversions.append(dict(source=path, output=converted, target_fps=target_fps))
             self.bs = converted_bs
+            if andou:                                      # (uma cópia que já existia não leva tempo nenhum)
+                antes = self.on_progress
+                self.on_progress = lambda f, m: antes(f if f is None else CONVERTER + (1 - CONVERTER) * f, m)
         self.B = Sequencia(self.bs, SAMPLE_FPS)            # 1 ou mais vídeos em português, em sequência
         self.infoB = dict(self.B.infos[0], duration=self.B.duration)
         self.dur_a, self.dur_b = self.infoA["duration"], self.B.duration

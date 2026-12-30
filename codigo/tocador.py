@@ -36,8 +36,8 @@ from PIL import Image
 
 import nucleo
 import sistema
-from montagem import ORIGINAL, SR, curva
-from sistema import subprocess
+from montagem import FAIXA, ORIGINAL, SR, curva
+from sistema import sem_pressa, subprocess
 
 # As queixas do leitor de vídeo não interessam a ninguém. Tem que ser None: com qualquer nível, mesmo o mais alto, cada
 # queixa pede a trava do Python, e um vídeo que se fecha nessa hora espera por ela segurando a mesma trava: tudo congela.
@@ -49,9 +49,12 @@ ANTES = 0.15                                           # o som é lido desde um 
 
 # ------------------------------------------------------------------ som
 @lru_cache(maxsize=16)
-def _mistura(canais):
-    """A matriz que põe estes canais em dois: o do centro e os de trás vão para os dois lados, 3 dB mais baixos, como manda
-    a norma: as falas de um original 5.1 ficam no do centro."""
+def _mistura(canais, para=("FL", "FR")):
+    """A matriz que põe estes canais nos outros (em dois, quando não se diz quais). Em dois, o do centro e os de trás vão para
+    os dois lados, 3 dB mais baixos, como manda a norma. (As falas de um original 5.1 ficam no
+    do centro.)"""
+    if para != ("FL", "FR"):
+        return _em_outros(canais, para)
     m, meio = np.zeros((2, len(canais)), np.float32), math.sqrt(.5)
     lados = {"FL": (1, 0), "FR": (0, 1), "FC": (meio, meio), "BC": (.5, .5), "SL": (meio, 0), "SR": (0, meio), "BL": (meio, 0),
              "BR": (0, meio), "FLC": (meio, 0), "FRC": (0, meio), "DL": (1, 0), "DR": (0, 1)}
@@ -62,14 +65,31 @@ def _mistura(canais):
     return m
 
 
-def _estereo(q):
-    """Um quadro de som em (2, n), de -1 a 1."""
+def _em_outros(canais, para):
+    """O canal que existe nos dois lados passa inteiro, e o resto vai para onde iria em dois canais. Em mono, é a média dos dois."""
+    if len(para) == 1:
+        return (_mistura(canais) if len(canais) > 1 else np.ones((2, 1), np.float32)).mean(0, keepdims=True)
+    iguais = {"SL": "BL", "BL": "SL", "SR": "BR", "BR": "SR"}
+    m, dois = np.zeros((len(para), len(canais)), np.float32), _mistura(canais)
+    for k, c in enumerate(canais if len(canais) > 1 else ("FC",)):
+        la = c if c in para else iguais.get(c)
+        if la in para:
+            m[para.index(la), k] = 1
+        elif "FL" in para and "FR" in para and len(canais) > 1:
+            m[para.index("FL"), k], m[para.index("FR"), k] = dois[:, k]
+    return m
+
+
+def _estereo(q, para=("FL", "FR")):
+    """Um quadro de som em (2, n), de -1 a 1. para: outros canais, no lugar dos dois."""
     x, canais = q.to_ndarray(), tuple(c.name for c in q.layout.channels)
     if not q.format.is_planar:
         x = x.reshape(-1, len(canais)).T
     if x.dtype != np.float32:
         x = (x.astype(np.float32) / {np.dtype(np.int16): 2 ** 15, np.dtype(np.int32): 2 ** 31}.get(x.dtype, 1)
              if x.dtype != np.uint8 else (x.astype(np.float32) - 128) / 128)
+    if para != ("FL", "FR"):
+        return x if canais == para else _mistura(canais, para) @ x
     return x if len(canais) == 2 else np.repeat(x, 2, 0) if len(canais) == 1 else _mistura(canais) @ x
 
 
@@ -77,10 +97,11 @@ class Fluxo:
     """O som de um arquivo a partir de uma amostra (48 kHz, contada no relógio do arquivo), lido em sequência. Cada pacote
     fica no tempo que o arquivo diz: os capítulos baixados aos pedaços têm um pequeno salto em cada emenda."""
 
-    def __init__(self, path, faixa, amostra, absoluto=False, veloc=1.0):
+    def __init__(self, path, faixa, amostra, absoluto=False, veloc=1.0, hz=SR, layout="stereo"):
         """absoluto: conta do zero do relógio do arquivo, e não de onde ele começa. veloc: a velocidade do som (1.04 = 4% mais
-        rápido); as amostras são contadas já nela."""
-        self.arq, self.veloc = av.open(str(path)), veloc
+        rápido); as amostras são contadas já nela. hz e layout: como o som sai daqui."""
+        self.arq, self.veloc, self.hz, self.layout = av.open(str(path)), veloc, hz, layout
+        self.canais = tuple(c.name for c in av.AudioLayout(layout).channels)
         self.prox = self.ate = amostra                  # a próxima a entregar, e até onde já há som lido
         self.fila, self.corrida, self.acabou = deque(), None, False
         try:
@@ -89,7 +110,7 @@ class Fluxo:
             self.som, self.acabou = None, True
             return
         self.zero = 0.0 if absoluto else (self.arq.start_time or 0) / av.time_base
-        self.desde = amostra / SR * veloc + self.zero - ANTES
+        self.desde = amostra / hz * veloc + self.zero - ANTES
         if self.desde > 0:
             self.arq.seek(int(self.desde * av.time_base), backward=True)
         self.pacotes = self.arq.demux(self.som)
@@ -104,7 +125,8 @@ class Fluxo:
             try:
                 for q in p.decode():
                     if q.pts is not None:
-                        out.append(((float(q.pts * q.time_base) - self.zero) / self.veloc, _estereo(q), q.sample_rate * self.veloc))
+                        out.append(((float(q.pts * q.time_base) - self.zero) / self.veloc, _estereo(q, self.canais),
+                                    q.sample_rate * self.veloc))
             except av.error.FFmpegError:                 # um pacote estragado vira silêncio
                 pass
             if len(out) >= LOTE:
@@ -134,8 +156,8 @@ class Fluxo:
                 self._encerrar()
             if self.corrida is None:                     # (a média tira o arredondamento do relógio, de 1 ms no MKV)
                 t = float(np.mean(ts))
-                muda = av.AudioResampler(format="fltp", layout="stereo", rate=SR) if round(hz) != SR else None
-                self.corrida = dict(hz=hz, t=t, n=0, muda=muda, k=round(t * SR))
+                muda = av.AudioResampler(format="fltp", layout=self.layout, rate=self.hz) if round(hz) != self.hz else None
+                self.corrida = dict(hz=hz, t=t, n=0, muda=muda, k=round(t * self.hz))
             self.corrida["n"] = n
             self._por(np.concatenate(xs, 1))
         if self.acabou:
@@ -150,7 +172,7 @@ class Fluxo:
         c = self.corrida
         if not c["muda"]:
             return self._guardar(x)
-        q = av.AudioFrame.from_ndarray(np.ascontiguousarray(x), format="fltp", layout="stereo")
+        q = av.AudioFrame.from_ndarray(np.ascontiguousarray(x), format="fltp", layout=self.layout)
         q.sample_rate = round(c["hz"])
         self._sair(c["muda"].resample(q))
 
@@ -169,8 +191,8 @@ class Fluxo:
         self.ate = k + x.shape[1]
 
     def ler(self, n):
-        """As próximas n amostras: (2, n). O que o arquivo não tem é silêncio."""
-        out, a, z = np.zeros((2, n), np.float32), self.prox, self.prox + n
+        """As próximas n amostras: (canais, n). O que o arquivo não tem é silêncio."""
+        out, a, z = np.zeros((len(self.canais), n), np.float32), self.prox, self.prox + n
         while self.ate < z and not self.acabou:
             self._lote()
         for k, x in self.fila:
@@ -196,6 +218,14 @@ def envelope(s, a, z):
             x = x if sobe else 1 - x
             g[i - a:f - a] *= (curva(x) if fade else x).astype(np.float32)
     return g
+
+
+def _sem_estourar(x, de=.85):
+    """Um som que foi aumentado: os picos que passariam do máximo se achatam aos poucos, em vez de estalar."""
+    alto = np.abs(x)
+    if alto.max(initial=0) <= de:
+        return x
+    return np.where(alto > de, np.sign(x) * (de + (1 - de) * np.tanh((alto - de) / (1 - de))), x)
 
 
 class SemVideo(Exception):
@@ -282,7 +312,8 @@ class Mesa:
                     fluxo.fechar()
                 fluxo = self._abrir(s.fonte, daqui)
             self.fluxos[id(s)] = fluxo
-            out[:, i - a:f - a] += fluxo.ler(f - i) * envelope(s, i, f)
+            x = fluxo.ler(f - i) * envelope(s, i, f)
+            out[:, i - a:f - a] += _sem_estourar(x) if s.ganho > 1 else x
         return out
 
     def _soltar(self, s):
@@ -947,7 +978,7 @@ class Miniaturas:
         self.thread.join(3)
 
     def _rodar(self):
-        sistema.sem_pressa()
+        sem_pressa()
         while True:
             with self.cond:
                 while not self.fim and (self.pausa or not self.falta):
@@ -1181,20 +1212,21 @@ def _matar(p):
     p.wait()
 
 
-def _embalar(m4a, mka, atraso, nome):
-    """O .m4a num .mka com o nome da faixa e o idioma pt-BR. atraso: ms a descontar."""
+def _embalar(m4a, mka, atraso, *mais, nome=FAIXA):
+    """O .m4a num .mka com este nome de faixa e em pt-BR. atraso: ms a descontar. mais: outras opções do mkvmerge para ele."""
     mkvmerge = sistema.mkvmerge()
     if mkvmerge:
         _rodar([mkvmerge, "-o", mka, *(["--sync", f"0:{-round(atraso)}"] if round(atraso) else []), "--track-name", f"0:{nome}",
-                "--language", "0:pt-BR", "--default-track-flag", "0:yes", m4a])
+                "--language", "0:pt-BR", "--default-track-flag", "0:yes", *mais, m4a])
     else:
         _rodar(["ffmpeg", "-y", "-v", "error", "-nostdin", *(["-itsoffset", f"{-atraso / 1000:.3f}"] if round(atraso) else []),
-                "-i", m4a, "-c", "copy", "-metadata:s:a:0", f"title={nome}", "-metadata:s:a:0", "language=por", mka])
+                "-i", m4a, "-c", "copy", "-metadata:s:a:0", f"title={nome}", "-metadata:s:a:0", "language=por",
+                "-disposition:a:0", "default", mka])
 
 
-def gerar(m, saida, progresso=lambda f: None, cancelar=lambda: False, nome="Português"):
-    """Grava o som da montagem em `saida` (.mka, AAC de 320 kbps), com este nome de faixa. Devolve quantos ms ele ficou fora do lugar, medidos no
-    arquivo pronto (None = não deu para medir). O arquivo só aparece quando está pronto.
+def gerar(m, saida, progresso=lambda f: None, cancelar=lambda: False, nome=FAIXA):
+    """Grava o som da montagem em `saida` (.mka, AAC de 320 kbps), numa faixa com este nome. Devolve quantos ms ele ficou fora do
+    lugar, medidos no arquivo pronto (None = não deu para medir). O arquivo só aparece quando está pronto.
     O lugar é o do relógio do original: no MKVToolNix os dois ficam lado a lado, sem atraso para acertar."""
     saida = Path(saida)
     if saida.exists():
@@ -1228,10 +1260,10 @@ def gerar(m, saida, progresso=lambda f: None, cancelar=lambda: False, nome="Port
         except BaseException:
             _matar(p)
             raise
-        _embalar(m4a, tmp, 0, nome)
+        _embalar(m4a, tmp, 0, nome=nome)
         fora, certo = conferir(tmp, provas), comeco(m.original) * 1000
         if fora is not None and abs(fora - certo) >= 1:  # o codificador atrasa o som, e nem sempre o arquivo diz quanto
-            _embalar(m4a, tmp, fora - certo, nome)
+            _embalar(m4a, tmp, fora - certo, nome=nome)
             fora = conferir(tmp, provas)
         sistema.trocar(tmp, saida)
         progresso(1.0)

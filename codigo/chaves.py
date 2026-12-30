@@ -48,6 +48,8 @@ MINIMO = 0.3             # segundos: pedaço mais curto que vira clipe
 MEDIR = 12.0             # segundos entre as medidas de sincronia de um trecho
 CURTO = 30.0             # segundos: trechos seguidos mais curtos que isto podem virar um só
 VALE = 1.0               # segundos de imagem errada que já valem um corte a mais
+GANHO = 0.02             # ... e mudar de lugar um corte que já existe
+AO_LADO = 20.0           # segundos: até onde ele pode ir, atrás do lugar em que a imagem muda
 FRACO = 2.0              # ... e um clipe que é só parecido (o original acelerou uma montagem, por exemplo)
 ABRIR = 4.0              # ... e abrir um buraco, o mesmo que 4 frames
 SOBRA = 2000             # frames do português que a última busca pode ler, no máximo
@@ -1296,6 +1298,9 @@ class Comparacao:
         trechos = self._assentar(trechos)
         if self.outro_fps:
             trechos = self._exibir(trechos)
+        else:
+            self._fechar_frestas(trechos)
+        trechos = self._tirar_cortes(trechos)
         # o que ficou sem par é parecido com alguma cena do português? Então é a mesma cena, com
         # outros frames (outra captura, outro zoom), e a varredura completa acha
         fora = np.ones(len(self.kA), bool)
@@ -1455,6 +1460,26 @@ class Comparacao:
             a, b = yield from self._t_emendar(a, b, oa, ob)
         return a, b, pa, pb
 
+    def _fechar_frestas(self, ts):
+        """A posição que muda numa tela preta ou numa fusão pode deixar uns frames sem par bem no corte:
+        os dois trechos se encontram ali, como em _completar."""
+        pares = [(u, v) for u, v in zip(ts, ts[1:]) if 0 < v.i0 - u.i1 < VALE * self.fps]
+        for (u, v), (e, s) in zip(pares, self._juntas([self._t_emendar(u.i1, v.i0, u.o, v.o) for u, v in pares])):
+            u.i1, v.i0 = e, s
+
+    @staticmethod
+    def _tirar_cortes(ts):
+        """Dois trechos encostados que acabaram na mesma posição mostram a mesma coisa com ou sem o corte: é um só."""
+        out = ts[:1]
+        for t in ts[1:]:
+            u = out[-1]
+            if t.i0 == u.i1 and t.o == u.o:
+                out[-1] = Trecho(u.i0, t.i1, u.pontos + t.pontos)
+                out[-1].o, out[-1].solto = u.o, u.solto and t.solto
+            else:
+                out.append(t)
+        return out
+
     def _t_emendar(self, e, s, o1, o2):
         """Buraco [e, s) curto demais para outro clipe: onde os vizinhos (o1 antes, o2 depois) se
         encontram. Continuar na mesma cena incomoda menos do que piscar outra."""
@@ -1510,7 +1535,7 @@ class Comparacao:
         """Mede a sincronia ao longo de cada trecho e escolhe a do clipe: a que serve por mais
         tempo. Se muda para valer no meio (o português perdeu ou repetiu frames), corta
         ali. Onde ela difere da que cravou um corte, o corte é refeito com ela."""
-        novos, cortes, achou = [], [], {}                  # achou: posição com que cada ponta foi achada
+        novos, cortes, achou, curvas = [], [], {}, {}      # achou: posição com que cada ponta foi achada
         for t, cs in zip(ts, list(self.pool.map(self._curvas, ts))):
             de, ate = t.o0, t.o1
             cs += [c for c in self.medidas if t.i0 <= c[0] < t.i1 and c[1][0] - 1 <= t.em(c[0]) <= c[1][-1] + 1]
@@ -1527,6 +1552,7 @@ class Comparacao:
                 u = Trecho(t.i0 if k == 0 else t.pontos[n][0], t.i1 if fim == len(cs) else t.pontos[fim - 1][0] + 1,
                            t.pontos[n:fim])
                 u.o, u.tot, u.solto = o, self._linha([c[1:] for c in cs[n:fim]], True)[1], t.solto
+                curvas[id(u)] = list(zip(t.pontos[n:fim], cs[n:fim]))
                 if k:
                     cortes.append((novos[-1], u))
                 else:
@@ -1534,6 +1560,7 @@ class Comparacao:
                 novos.append(u)
             achou[id(novos[-1]), 1] = ate
         ts = novos
+        self._onde_a_imagem_muda(ts, cortes, curvas)
         res = self._juntas([self._t_mudanca(u.i1 - 1, u.o, v.i0, v.o) for u, v in cortes])
         for (u, v), (e, s) in zip(cortes, res):
             u.i1, v.i0 = e, s
@@ -1563,6 +1590,35 @@ class Comparacao:
                 t.pontos = [p for p in t.pontos if t.i0 <= p[0] < t.i1] or [(t.i0, t.o)]
                 out.append(t)
         return out
+
+    def _onde_a_imagem_muda(self, ts, cortes, curvas):
+        """Com 1 a 3 frames de diferença as duas posições servem, e a troca entre dois trechos encostados pode ter sido cravada
+        segundos longe de onde a imagem muda: o som daria um pulo ali, no meio de uma música, e outro no lugar certo. Com as medidas
+        dos dois juntas, ela vai para lá. curvas: {trecho: [(ponto, o que se mediu nele)]}. Acrescenta a `cortes` as que mudaram."""
+        feitos = {id(v) for _, v in cortes}                # (essas acabaram de ser escolhidas assim, no _niveis)
+        for u, v in zip(ts, ts[1:]):
+            if (v.i0 - u.i1 > FOLGA or not 0 < abs(v.o - u.o) <= 8 or u.solto or v.solto or id(v) in feitos
+                    or not {id(u), id(v)} <= curvas.keys()):
+                continue
+            tudo, aqui = curvas[id(u)] + curvas[id(v)], len(curvas[id(u)])
+            pts = [p for p, _ in tudo]
+            i, o = np.array(pts).T
+            tempo = np.diff(np.r_[u.i0, (i[1:] + i[:-1]) / 2, v.i1]) / self.fps
+            # de[k]: quanto incomoda a posição do primeiro nos k primeiros pontos; ate[k]: a do segundo, do k em diante
+            pos = [np.array([t.o + d for d in (0, -1, 1) if d == 0 or t.o + d in o]) for t in (u, v)]
+            de, ate = (np.cumsum(np.r_[np.zeros((1, len(x))), tempo[:, None] * self._peso(np.abs(o[:, None] - x))], axis=0) for x in pos)
+            ate = ate[-1] - ate
+            k = min(range(1, len(pts)), key=lambda k: (round(de[k].min() + ate[k].min(), 4), abs(k - aqui)))
+            a, b = (int(x[c[k].argmin()]) for x, c in zip(pos, (de, ate)))
+            if (k == aqui or a == b or abs(i[k] - v.i0) > AO_LADO * self.fps
+                    or min(i[k - 1] - u.i0, v.i1 - i[k]) < VALE * self.fps
+                    or de[aqui][0] + ate[aqui][0] - de[k].min() - ate[k].min() < GANHO):
+                continue
+            for t, x, parte in ((u, a, tudo[:k]), (v, b, tudo[k:])):
+                t.o, t.pontos, curvas[id(t)] = x, sorted({p for p, _ in parte}), parte
+                t.tot = self._linha([c[1:] for _, c in parte], True)[1]
+            u.i1, v.i0 = int(i[k - 1]) + 1, int(i[k])
+            cortes.append((u, v))
 
     # ------------------------------------------------------------- fps diferentes
     def _fracao(self, t, R=3):
@@ -1655,6 +1711,7 @@ class Comparacao:
             ts[0].i0, ts[-1].i1 = res[-2], res[-1]
             if antes == [(t.i0, t.i1) for t in ts]:
                 break
+        self._fechar_frestas(ts)
         for t, o, (i, p, _) in zip(ts, pos, finos):
             t.o = self.b.prender(t.i0, o)
             t.pontos = [(int(a), float(b)) for a, b in sorted(zip(i, p)) if t.i0 <= a < t.i1] or [(t.i0, o)]
