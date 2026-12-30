@@ -1,7 +1,8 @@
-COMPARADOR DE NOVELAS para Windows
+DUBVOLTA para Windows
+A dublagem em português de volta no lugar certo.
 
 1. Extraia o .zip inteiro para uma pasta (botão direito > Extrair tudo). Não abra o programa de dentro do .zip.
-2. Dê dois cliques em "Comparador de Novelas.exe".
+2. Dê dois cliques em "DubVolta.exe".
 
 O Windows pode mostrar "O Windows protegeu o computador", porque o programa não tem uma assinatura paga.
 Clique em "Mais informações" e em "Executar assim mesmo".
@@ -10,7 +11,7 @@ Precisa de Windows 10 ou 11, de 64 bits. Não precisa instalar mais nada.
 
 ONDE FICAM AS COISAS
 - O som pronto (.mka): na pasta que você escolher ao gerar.
-- As timelines do Editor, o cache e o registro de erros: em %LOCALAPPDATA%\Comparador de Novelas
+- As timelines do Editor, o cache e o registro de erros: em %LOCALAPPDATA%\DubVolta
   (cole esse endereço na barra do Explorador de Arquivos).
 
 PARA SABER SE TUDO FUNCIONA NO SEU COMPUTADOR

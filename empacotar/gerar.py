@@ -1,4 +1,4 @@
-"""Gera o executável: a pasta dist\\Comparador de Novelas, que roda sem instalar nada, e o .zip dela.
+"""Gera o executável: a pasta dist\\DubVolta, que roda sem instalar nada, e o .zip dela.
 
     .venv\\Scripts\\python.exe -m pip install pyinstaller
     .venv\\Scripts\\python.exe empacotar\\gerar.py
@@ -14,7 +14,7 @@ from pathlib import Path
 
 RAIZ = Path(__file__).resolve().parent.parent
 CODIGO, OBRA, SAIDA = RAIZ / "codigo", RAIZ / "build", RAIZ / "dist"
-NOME = "Comparador de Novelas"
+NOME = "DubVolta"
 VERSAO = re.search(r'^VERSAO = "([\d.]+)', (CODIGO / "sistema.py").read_text(encoding="utf-8"), re.M)[1]
 
 PROPRIEDADES = """VSVersionInfo(
@@ -44,7 +44,7 @@ def compilar():
         "--name", NOME, "--icon", CODIGO / "icone.ico", "--version-file", OBRA / "versao.txt",
         "--paths", CODIGO, "--add-data", f"{CODIGO / 'icone.ico'};.",
         "--exclude-module", "tkinter.test", "--exclude-module", "setuptools", "--exclude-module", "sitecustomize",
-        "--distpath", SAIDA, "--workpath", OBRA, "--specpath", OBRA, CODIGO / "comparador.py"], check=True)
+        "--distpath", SAIDA, "--workpath", OBRA, "--specpath", OBRA, CODIGO / "dubvolta.py"], check=True)
 
 
 def completar(pasta):
@@ -73,7 +73,7 @@ def completar(pasta):
 
 
 def compactar(pasta):
-    alvo = SAIDA / f"Comparador-de-Novelas-Windows-{VERSAO}.zip"
+    alvo = SAIDA / f"DubVolta-Windows-{VERSAO}.zip"
     with zipfile.ZipFile(alvo, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for f in sorted(pasta.rglob("*")):
             if f.is_file():
