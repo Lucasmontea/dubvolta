@@ -56,15 +56,15 @@ jobs:
         shell: cmd
         run: |
           chcp 65001 >nul
-          start "" /wait "dist\Comparador de Novelas\Comparador de Novelas.exe" --conferir --calado
+          start "" /wait "dist\DubVolta\DubVolta.exe" --conferir --calado
           set volta=%errorlevel%
-          type "%LOCALAPPDATA%\Comparador de Novelas\conferir\resultado.txt"
+          type "%LOCALAPPDATA%\DubVolta\conferir\resultado.txt"
           exit /b %volta%
       - name: As fotos da janela
         if: always() && inputs.fotos
         shell: bash
         run: |
-          cd "$LOCALAPPDATA/Comparador de Novelas/conferir"
+          cd "$LOCALAPPDATA/DubVolta/conferir"
           git init -q -b fotos && git add -A
           git -c user.name=fotos -c user.email=fotos@users.noreply.github.com commit -q -m "Fotos do teste"
           git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" fotos
