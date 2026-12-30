@@ -2,7 +2,7 @@
 setlocal
 chcp 65001 >nul
 cd /d "%~dp0"
-title Comparador de Novelas - instalar
+title DubVolta - instalar
 
 set "PY="
 for %%v in (3.14 3.13 3.12) do if not defined PY (py -%%v -c "import struct, sys; sys.exit(struct.calcsize('P') != 8)" >nul 2>&1 && set "PY=py -%%v")
