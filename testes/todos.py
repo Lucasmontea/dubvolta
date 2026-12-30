@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
+COM_PRAZO = ("teste_editor", "teste_janela", "teste_tocador")
 
 
 def rodar(nome):
@@ -24,8 +25,8 @@ def main():
         sys.stdout.reconfigure(encoding="utf-8")
     nomes = sys.argv[1:] or sorted(f.stem for f in AQUI.glob("teste_*.py"))
     ruins = []
-    # O do Editor tem prazo para a janela responder: roda por último e sozinho, sem os pesados tomando o processador.
-    for vez in ([n for n in nomes if n != "teste_editor"], [n for n in nomes if n == "teste_editor"]):
+    # Estes têm prazo para a janela ou o tocador responder: rodam no fim, um de cada vez, sem os pesados tomando o processador.
+    for vez in ([n for n in nomes if n not in COM_PRAZO], *([n] for n in nomes if n in COM_PRAZO)):
         with ThreadPoolExecutor(max(2, os.cpu_count() or 2)) as ex:
             fila = {ex.submit(rodar, n): n for n in vez}
             for f in as_completed(fila):
