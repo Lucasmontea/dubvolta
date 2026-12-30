@@ -145,9 +145,10 @@ def probe(path: str) -> dict:
 def fim_imagem(path: str, info: dict) -> float:
     """Em que segundo acaba o último frame. O arquivo pode durar mais que isso: sobra som no fim, ou o vídeo
     começa um pouco depois do zero."""
+    # o intervalo tem que ter fim: sem ele ("30%"), no Windows o ffprobe às vezes para antes do primeiro frame
+    trecho = f"{max(0.0, info['duration'] - 12):.3f}%{info['duration'] + 60:.3f}"
     out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time",
-                          "-of", "csv=p=0", "-read_intervals", f"{max(0.0, info['duration'] - 12):.3f}%", str(path)],
-                         capture_output=True, text=True)
+                          "-of", "csv=p=0", "-read_intervals", trecho, str(path)], capture_output=True, text=True)
     pts = [float(x) for x in out.stdout.replace(",", " ").split() if x != "N/A"]
     return min(info["duration"], max(pts) + 1 / info["fps"] - info["start"]) if pts else info["duration"]
 
