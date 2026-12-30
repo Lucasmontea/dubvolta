@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+.venv/
+# o ffmpeg é baixado por instalar.bat
+/codigo/ffmpeg/
+# o que empacotar\gerar.py cria
+/build/
+/dist/
