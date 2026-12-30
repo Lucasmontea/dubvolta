@@ -143,9 +143,13 @@ empacotar\    o ícone, o ffmpeg e o executável
 
 ## O que já foi testado
 
-Os testes automáticos e o executável rodam no Windows do GitHub (Server 2025, a base do Windows 11), que não tem placa de som.
-Tocar com som só foi testado num Windows **emulado** (CrossOver, num Mac). Se você usar num PC, conte como foi: qualquer
-resultado ajuda.
+No Windows do GitHub (Server 2025, a base do Windows 11, com 4 núcleos e 16 GB):
+
+- a instalação pelo `instalar.bat`, os testes automáticos e o executável;
+- o programa usado com teclado e mouse: arrastar os vídeos do Explorador, comparar, cada atalho do Editor, copiar um trecho de
+  uma timeline para outra, tocar com som (numa placa virtual) e mandar o som para o MKVToolNix aberto.
+
+Ainda não foi testado num PC de casa. Se você usar num, conte como foi: qualquer resultado ajuda.
 
 ## Licença
 
